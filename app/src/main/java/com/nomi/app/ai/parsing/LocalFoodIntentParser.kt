@@ -6,23 +6,28 @@ import java.util.Locale
 import com.nomi.app.ai.validation.UserQuantityResolver
 
 /**
- * A deliberately narrow parser for the most obvious single-food entries.
+ * Fast on-device parser for unambiguous single- and multi-item meal descriptions.
  *
- * It exists to avoid spending an AI round trip on inputs such as `apple` or `250 g Skyr`.
- * Anything that could encode a package, brand relationship, saved meal, or multiple foods returns
- * null and continues through the configured interpretation provider.
+ * Avoids spending an AI interpretation round trip on clear entries such as `apple`, `250 g Skyr`,
+ * `250 ml 1,5% Milch`, or `200 g Reis mit 150 g Hähnchenbrust`. Anything encoding a package
+ * fraction, brand preposition, saved meal, or unquantified compound dish returns null and
+ * continues through the configured interpretation provider.
  */
 object LocalFoodIntentParser {
-    private const val MAX_INPUT_LENGTH = 80
+    private const val MAX_INPUT_LENGTH = 240
+
+    /** Allows fat/cocoa percentages like `1,5%` or `85%` inside a food name (e.g. `250 ml 1,5% Milch`). */
+    private val foodNameSegment =
+        """(?:[\p{L}][\p{L}'’.-]*|\d+(?:[.,]\d+)?%)(?:\s+(?:[\p{L}][\p{L}'’.-]*|\d+(?:[.,]\d+)?%)){0,5}"""
 
     private val explicitAmountFood = Regex(
         """(?iu)^(\d+(?:[.,]\d+)?)\s*""" +
             """(mg|milligrams?|milligramm|kg|kilograms?|kilogramm|g|grams?|gramm|""" +
-            """ml|milliliters?|millilitres?|cl|l|liters?|litres?|""" +
+            """ml|milliliters?|millilitres?|cl|dl|deciliters?|decilitres?|deziliter|l|liters?|litres?|""" +
             """essl(?:\u00f6|oe|o)ffel|el|tbsp|tbs|tablespoons?|""" +
             """teel(?:\u00f6|oe|o)ffel|tl|tsp|teaspoons?|""" +
             """l(?:\u00f6|oe|o)ffel|spoons?)\s+""" +
-            """([\p{L}][\p{L}'’.-]*(?:\s+[\p{L}][\p{L}'’.-]*){0,5})$""",
+            """($foodNameSegment)$""",
     )
 
     private val articles = setOf(
@@ -32,9 +37,9 @@ object LocalFoodIntentParser {
     private val unsafeCharacters = Regex("[,;\\n\\r%+&/\\d]")
     private val providerRequiredWords = setOf(
         "meal", "breakfast", "lunch", "dinner", "snack",
-        "essen", "fruehstueck", "mittagessen", "abendessen",
+        "essen", "fruehstueck", "frühstück", "mittagessen", "abendessen",
         "package", "pack", "bag", "can", "serving", "portion",
-        "packung", "tuete", "beutel", "dose",
+        "packung", "tuete", "tüte", "beutel", "dose",
         "and", "plus", "with", "from", "by", "my", "usual",
         "und", "mit", "von", "bei", "mein", "meine", "meinen", "ueblich", "üblich",
     )
@@ -79,6 +84,7 @@ object LocalFoodIntentParser {
         val match = explicitAmountFood.matchEntire(text) ?: return null
         val foodName = match.groupValues[3].trim()
         val foodTokens = foodName.split(' ')
+        if (foodTokens.none { it.any(Char::isLetter) }) return null
         if (foodTokens.any { it.lowercase(Locale.ROOT) in providerRequiredWords }) return null
 
         return ParsedFoodIntent(
@@ -98,15 +104,16 @@ object LocalFoodIntentParser {
     }
 
     /**
-     * A plain list in which every entry opens with its own number, such as
-     * `2 Eier, 100 g Haferflocken und 1 Banane`, needs no model to take apart.
+     * A plain list in which every entry opens with its own explicit amount or count — such as
+     * `2 Eier, 100 g Haferflocken und 1 Banane` or `200 g Reis mit 150 g Hähnchenbrust` — needs
+     * no model to take apart.
      *
-     * The leading number is what makes the split safe: "Fish and Chips" or "Nudeln mit Soße" has
-     * no number after the joining word, so it still goes to the interpretation provider.
+     * Requiring every segment to start with an explicit quantity keeps dishes like "Fish and Chips"
+     * or "100 g Nudeln mit Sauce, 1 Apfel" safely routed to the interpretation provider.
      */
     private fun parseAmountList(text: String): ParsedFoodIntent? {
-        val segments = text.split(listSeparator).map(String::trim)
-        if (segments.size < 2 || segments.any { !it.firstOrNull().isAsciiDigit() }) return null
+        val segments = text.split(listSeparator).map(String::trim).filter(String::isNotEmpty)
+        if (segments.size < 2 || segments.any { !startsWithExplicitAmount(it) }) return null
         val items = segments.map { segment ->
             (parseExplicitAmount(segment) ?: UserQuantityResolver.parseCountIntentOrNull(segment))
                 ?.items?.singleOrNull() ?: return null
@@ -114,10 +121,27 @@ object LocalFoodIntentParser {
         return ParsedFoodIntent(originalText = text, items = items)
     }
 
-    /** A comma between two digits is a decimal comma and never separates foods. */
-    private val listSeparator = Regex("""(?iu)\s*(?:(?<!\d),|,(?!\d)|;|\+)\s*|\s+(?:und|and|plus)\s+""")
+    private fun startsWithExplicitAmount(segment: String): Boolean {
+        val firstChar = segment.firstOrNull() ?: return false
+        if (firstChar in '0'..'9' || firstChar == '½') return true
+        val firstWord = segment.substringBefore(' ').lowercase(Locale.ROOT)
+        return firstWord in listLeadingQuantifiers && segment.contains(' ')
+    }
 
-    private fun Char?.isAsciiDigit(): Boolean = this != null && this in '0'..'9'
+    private val listLeadingQuantifiers = setOf(
+        "one", "two", "three", "four", "five", "six", "half", "a", "an",
+        "ein", "eine", "einen", "zwei", "drei", "vier", "fünf", "fuenf", "sechs",
+        "halb", "halbe", "halben", "halber", "halbes",
+    )
+
+    /**
+     * A comma between two digits is a decimal comma and never separates foods.
+     * `mit`/`with` only acts as a separator when immediately followed by a new amount, so
+     * "Nudeln mit Sauce" stays intact and routes to the interpretation provider.
+     */
+    private val listSeparator = Regex(
+        """(?iu)\s*(?:(?<!\d),|,(?!\d)|;|\+|\r?\n)\s*|\s+(?:und|and|plus)\s+|\s+(?:mit|with)\s+(?=\d|½|(?:one|two|three|four|five|six|half|ein(?:e[n]?)?|zwei|drei|vier|f(?:ü|ue)nf|sechs)\b)""",
+    )
 
     private fun String.isGenericSpoon(): Boolean = lowercase(Locale.ROOT)
         .replace('\u00f6', 'o')

@@ -127,13 +127,14 @@ def validate_suite(path=SUITE_PATH):
 
 def missing_keys(provider_mode="both"):
     missing = []
-    if provider_mode in {"both", "sonar"} and not os.getenv("OPENROUTER_API_KEY"):
+    if provider_mode in {"both", "sonar", "exa_openrouter"} and not os.getenv("OPENROUTER_API_KEY"):
         missing.append("OPENROUTER_API_KEY")
-    if provider_mode in {"both", "exa_gemini"}:
-        if not os.getenv("GEMINI_API_KEY"):
-            missing.append("GEMINI_API_KEY")
-        if not os.getenv("EXA_API_KEY"):
-            missing.append("EXA_API_KEY")
+    if provider_mode in {"both", "exa_gemini"} and not os.getenv("GEMINI_API_KEY"):
+        missing.append("GEMINI_API_KEY")
+    if provider_mode == "exa_openai" and not os.getenv("OPENAI_API_KEY"):
+        missing.append("OPENAI_API_KEY")
+    if provider_mode in {"both", "exa_gemini", "exa_openai", "exa_openrouter"} and not os.getenv("EXA_API_KEY"):
+        missing.append("EXA_API_KEY")
     return missing
 
 
@@ -513,12 +514,32 @@ def print_summary(sonar, exa, comp):
     print(f"\nwinner: {comp['winner']}")
 
 
-def print_failure_categories(run):
-    print("EXA + GEMINI FAILURE CLASSIFICATION")
+def print_single_summary(run):
+    s = run["summary"]
+    print(run["provider"].upper())
+    print(f"verified_real accuracy: {s['verifiedRealAccuracyPercent']:.1f}%")
+    print(f"synthetic deterministic: {s['syntheticDeterministicPercent']:.1f}%")
+    print(f"citation integrity: {s['citationIntegrityPercent']:.1f}%")
+    print(f"reject behavior: {s['rejectBehaviorPercent']:.1f}%")
+    if s["latencyMeasurementValid"]:
+        print(f"avg latency: {s['averageLatencySeconds']:.2f}s\n")
+    else:
+        print(f"avg latency: unreliable (historical raw recorded {s['averageLatencySeconds']:.2f}s)\n")
+
+
+def print_failure_categories(run, label="EXA + GEMINI"):
+    print(f"{label} FAILURE CLASSIFICATION")
     for category in FAILURE_CATEGORIES:
         item = run["summary"]["failureCategories"][category]
         print(f"{category}: {item['count']} ({item['percent']:.2f}%)")
     print()
+
+
+def score_single_result(suite, provider):
+    raw = json.loads((RESULTS / f"{provider}_raw.json").read_text(encoding="utf-8"))
+    scored = score_run(raw, suite)
+    write_json(RESULTS / f"{provider}_latest.json", scored)
+    return scored
 
 
 def score_existing_results(suite):
@@ -533,16 +554,16 @@ def score_existing_results(suite):
     return sonar, exa, comp
 
 
-def run_smoke(suite):
+def run_smoke(suite, provider="exa_gemini"):
     known = {case["id"] for case in suite["cases"]}
     if not set(SMOKE_CASE_IDS).issubset(known):
         raise ValueError("The representative smoke set references missing eval cases")
     run_production_executor({
-        "NOMI_EVAL_PROVIDER": "exa_gemini",
+        "NOMI_EVAL_PROVIDER": provider,
         "NOMI_EVAL_CASE_IDS": ",".join(SMOKE_CASE_IDS),
         "NOMI_EVAL_OUTPUT_SUFFIX": "_smoke",
     })
-    raw = json.loads((RESULTS / "exa_gemini_smoke_raw.json").read_text(encoding="utf-8"))
+    raw = json.loads((RESULTS / f"{provider}_smoke_raw.json").read_text(encoding="utf-8"))
     scored = score_run(raw, suite, require_full=False)
     contract_valid = sum(
         case["failureCategory"] not in {
@@ -566,7 +587,7 @@ def run_smoke(suite):
         "gatePassed": gate_passed,
         "fullRerunAllowed": gate_passed,
     }
-    write_json(RESULTS / "exa_gemini_smoke_latest.json", scored)
+    write_json(RESULTS / f"{provider}_smoke_latest.json", scored)
     print(f"SMOKE structured contract: {contract_valid}/{len(SMOKE_CASE_IDS)}")
     print(f"SMOKE expected outcomes: {expected_passes}/{len(SMOKE_CASE_IDS)}")
     print(f"SMOKE full rerun allowed: {gate_passed}")
@@ -581,29 +602,44 @@ def main():
     modes.add_argument("--live", action="store_true", help="Execute all providers after a passing smoke gate")
     modes.add_argument("--smoke", action="store_true", help="Execute the representative 10-case Exa-only smoke")
     modes.add_argument("--score-existing", action="store_true", help="Rescore existing raw files without API calls")
+    parser.add_argument(
+        "--provider",
+        choices=("exa_gemini", "exa_openai", "exa_openrouter", "sonar", "both"),
+        default=None,
+        help="Provider mode to run or score (default: exa_gemini for --smoke, both for --live)",
+    )
     args = parser.parse_args()
     suite = validate_suite()
     print(f"Validated {len(suite['cases'])} cases from {SUITE_PATH}")
     load_dotenv(ROOT / "eval" / ".env")
-    requested_provider_mode = "exa_gemini" if args.smoke else "both"
+    requested_provider_mode = args.provider or ("exa_gemini" if args.smoke else "both")
     missing = missing_keys(requested_provider_mode)
     if args.score_existing:
-        sonar, exa, comp = score_existing_results(suite)
-        print_failure_categories(exa)
-        print_summary(sonar, exa, comp)
+        if requested_provider_mode == "both":
+            sonar, exa, comp = score_existing_results(suite)
+            print_failure_categories(exa)
+            print_summary(sonar, exa, comp)
+        else:
+            run = score_single_result(suite, requested_provider_mode)
+            print_failure_categories(run, requested_provider_mode.upper())
+            print_single_summary(run)
         return 0
     if not (args.live or args.smoke):
         blocker = write_blocked(suite, missing or ["no execution mode was supplied"])
         print(f"Preflight complete; 0 live cases executed. {blocker}")
         return 0
+    if args.smoke and requested_provider_mode == "both":
+        print("--smoke requires a single provider (not 'both').", file=sys.stderr)
+        return 2
     if missing:
         blocker = write_blocked(suite, missing)
         print(blocker, file=sys.stderr)
         return 2
     if args.smoke:
-        run_smoke(suite)
+        run_smoke(suite, provider=requested_provider_mode)
         return 0
-    smoke_path = RESULTS / "exa_gemini_smoke_latest.json"
+    smoke_provider = "exa_gemini" if requested_provider_mode == "both" else requested_provider_mode
+    smoke_path = RESULTS / f"{smoke_provider}_smoke_latest.json"
     if not smoke_path.exists():
         print("Full live rerun refused: run --smoke first.", file=sys.stderr)
         return 3
@@ -611,10 +647,16 @@ def main():
     if not smoke.get("smokeGate", {}).get("gatePassed", False):
         print("Full live rerun refused: the latest 10-case smoke gate did not pass.", file=sys.stderr)
         return 3
-    run_production_executor()
-    sonar, exa, comp = score_existing_results(suite)
-    print_failure_categories(exa)
-    print_summary(sonar, exa, comp)
+    if requested_provider_mode == "both":
+        run_production_executor()
+        sonar, exa, comp = score_existing_results(suite)
+        print_failure_categories(exa)
+        print_summary(sonar, exa, comp)
+    else:
+        run_production_executor({"NOMI_EVAL_PROVIDER": requested_provider_mode})
+        run = score_single_result(suite, requested_provider_mode)
+        print_failure_categories(run, requested_provider_mode.upper())
+        print_single_summary(run)
     return 0
 
 

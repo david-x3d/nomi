@@ -24,6 +24,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.nomi.app.ai.usage.AiCostEstimator
 import com.nomi.app.data.preferences.enabledMicronutrients
+import com.nomi.app.integration.camera.MealImagePreprocessor
 import com.nomi.app.ui.capture.BarcodeCaptureScreen
 import com.nomi.app.ui.capture.MenuScanScreen
 import com.nomi.app.ui.capture.PhotoCaptureScreen
@@ -62,7 +63,7 @@ internal fun NavGraphBuilder.captureDestinations(
         PhotoCaptureScreen(
             onBack = { navController.popBackStack() },
             onPhotoSelected = { uri, _ ->
-                images.load(uri) { prepared ->
+                images.load(uri, MealImagePreprocessor.Profile.MEAL_PHOTO) { prepared ->
                     viewModel.analyzePhoto(prepared.bytes, prepared.mediaType)
                     // A photo returns to the page, the way voice does, so its result is
                     // confirmed in the same note as a typed meal instead of in the logging

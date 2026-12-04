@@ -101,6 +101,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -324,16 +325,24 @@ class AppViewModel(
         }
     }
 
+    private val todayDisplayPreferences = repository.preferences
+        .map { it.micronutrients to it.goalsCardStyle }
+        .distinctUntilChanged()
+
+    private val adjustTargetFromActivityPref = repository.preferences
+        .map { it.adjustTargetFromActivity }
+        .distinctUntilChanged()
+
     private val loggedTodayState: Flow<TodayUiState> = combine(
         selectedDate.flatMapLatest { repository.dayLogs(it.toString()) }
             .onEach { dayLogSnapshot = it },
         repository.currentPlan,
         selectedDate,
-        repository.preferences,
+        todayDisplayPreferences,
         recentlySavedInputs,
-    ) { logs, plan, date, prefs, freshInputs ->
+    ) { logs, plan, date, (micronutrients, goalsCardStyle), freshInputs ->
         mapToday(
-            date, logs, plan, prefs.micronutrients, prefs.goalsCardStyle, freshInputs,
+            date, logs, plan, micronutrients, goalsCardStyle, freshInputs,
             language = currentLanguage(),
             fallbackZone = zoneId,
         )
@@ -350,8 +359,8 @@ class AppViewModel(
         loggedTodayState,
         healthConnectUiState,
         stepCalorieEstimate,
-        repository.preferences,
-    ) { state, health, stepEstimate, prefs ->
+        adjustTargetFromActivityPref,
+    ) { state, health, stepEstimate, adjustTargetFromActivity ->
         if (state.date != today) {
             state
         } else {
@@ -362,9 +371,10 @@ class AppViewModel(
                 estimatedStepCaloriesKcal = stepEstimate?.activeCaloriesKcal,
                 stepEstimateUsesProfileHeight = stepEstimate?.usesProfileHeight == true,
                 steps = health.todaySteps.takeIf { activityBelongsToSelectedDay },
-            ).withActivityTargetAdjustment(prefs.adjustTargetFromActivity)
+            ).withActivityTargetAdjustment(adjustTargetFromActivity)
         }
     }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayUiState(isLoading = true))
     val aiDebugEvents: StateFlow<List<AiDebugEventEntity>> = repository.aiDebugEvents().stateIn(
         viewModelScope,
@@ -383,6 +393,7 @@ class AppViewModel(
         historyDate,
         repository.currentPlan,
     ) { logs, query, date, plan -> mapHistory(logs, query, date, plan, currentLanguage(), zoneId) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
 
     /**
@@ -457,6 +468,7 @@ class AppViewModel(
             loggedDates,
             adaptiveTdeeEstimate,
         ) { weights, nutrition, profile, dates, adaptiveTdee ->
+            val currentStreak = loggingStreakDays(dates, day)
             ProgressUiState(
                 range = range,
                 weights = weights.map { WeightPoint(LocalDate.parse(it.localDate), it.weightKg) },
@@ -474,15 +486,17 @@ class AppViewModel(
                 loggingDays = nutrition.size,
                 totalDays = totalDays,
                 rangeStart = start,
-                streakDays = loggingStreakDays(dates, day),
+                streakDays = currentStreak,
                 longestStreakDays = maxOf(
                     longestLoggingStreakDays(dates, day),
-                    loggingStreakDays(dates, day),
+                    currentStreak,
                 ),
                 adaptiveTdee = adaptiveTdee,
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProgressUiState())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProgressUiState())
 
     /** True once the key store has been read and typing a meal would fail for want of a key. */
     val aiSetupNeeded: StateFlow<Boolean> = providers.keyPresence
@@ -529,7 +543,9 @@ class AppViewModel(
                 )
             },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     val loggingState = logging.loggingState
     val barcodeAmountState = logging.barcodeAmountState

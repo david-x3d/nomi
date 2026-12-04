@@ -83,12 +83,12 @@ object NomiWidgetUpdater {
         observedDate.value = todayLocalDate()
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext) ?: return
-        val snapshot = loadSnapshot(appContext)
-        if (!snapshot.hasPlan && hasNoPlacedWidgets(manager, appContext)) {
-            // Nothing placed: skip work, but still arm the midnight rollover for later.
+        if (hasNoPlacedWidgets(manager, appContext)) {
+            // Nothing placed: skip Room queries completely, just arm the midnight rollover.
             scheduleMidnightRefresh(appContext)
             return
         }
+        val snapshot = loadSnapshot(appContext)
 
         forEachAppWidgetId(manager, ComponentName(appContext, TodaySmallWidgetProvider::class.java)) { id ->
             manager.updateAppWidget(id, NomiWidgetViews.small(appContext, snapshot))

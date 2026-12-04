@@ -19,7 +19,7 @@ interface AiUsageEventDao {
         """
         SELECT COALESCE(SUM(CASE WHEN estimated_cost_usd > 0 THEN estimated_cost_usd ELSE 0 END), 0.0)
         FROM ai_usage_events
-        WHERE LOWER(provider_id) = 'exa' OR exa_searches > 0
+        WHERE provider_id IN ('exa', 'EXA', 'Exa') OR exa_searches > 0
         """,
     )
     fun observeAllTimeExaCostUsd(): Flow<Double>

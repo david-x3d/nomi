@@ -23,6 +23,14 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private val cachedZoneIds = ConcurrentHashMap<String, ZoneId>()
+
+private fun resolveZoneId(rawZoneId: String, fallback: ZoneId): ZoneId =
+    cachedZoneIds[rawZoneId] ?: runCatching { ZoneId.of(rawZoneId) }.getOrNull()?.also {
+        cachedZoneIds[rawZoneId] = it
+    } ?: fallback
 
 /*
  * Stored log rows to what the Today and History pages draw. Pure functions of their arguments,
@@ -176,7 +184,7 @@ internal fun FoodLogEntity.toTodayEntry(
     sodiumMilligrams = nutritionSnapshot.sodiumMilligrams,
     mealCategory = mealCategory.toMealCategory(),
     time = Instant.ofEpochMilli(loggedAtEpochMillis)
-        .atZone(runCatching { ZoneId.of(zoneId) }.getOrDefault(fallbackZone))
+        .atZone(resolveZoneId(zoneId, fallbackZone))
         .toLocalTime(),
     isEstimated = isEstimated,
     foodId = foodId,

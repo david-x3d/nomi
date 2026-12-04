@@ -13,6 +13,8 @@ internal fun VisionFoodItem.toPhotoParsedItem(): ParsedFoodItem {
     val useWeight = grams != null && !(volume && amount != null)
     return ParsedFoodItem(
         name = name,
+        brand = brand?.trim()?.takeIf(String::isNotBlank),
+        preparation = preparation?.trim()?.takeIf(String::isNotBlank),
         quantity = if (useWeight) grams else amount,
         unit = if (useWeight) "g" else unit,
         gramsEquivalent = grams,

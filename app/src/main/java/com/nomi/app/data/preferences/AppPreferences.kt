@@ -241,6 +241,8 @@ internal const val DEFAULT_DIRECT_GEMINI_MODEL = "gemini-2.5-flash-lite"
  * Gemini 3.8 Flash on general benchmarks at a tenth of its token price, with structured output.
  */
 internal const val DEFAULT_EXA_OPENROUTER_MODEL = "z-ai/glm-5.3-flash"
+internal const val DEFAULT_EXA_OPENAI_MODEL = "gpt-6-luna"
+internal const val DEFAULT_DIRECT_OPENAI_MODEL = "gpt-6-luna"
 private val RETIRED_OPENROUTER_MODELS = setOf(
     RETIRED_OPENROUTER_MODEL,
     PREVIOUS_OPENROUTER_MODEL,
@@ -331,6 +333,9 @@ internal fun ProviderSelection.withSupportedModel(
     }
     if (providerId.equals("exa-openrouter", ignoreCase = true)) {
         return if (model.isBlank()) copy(model = DEFAULT_EXA_OPENROUTER_MODEL) else this
+    }
+    if (providerId.equals("exa-openai", ignoreCase = true)) {
+        return if (model.isBlank()) copy(model = DEFAULT_EXA_OPENAI_MODEL) else this
     }
     if (!providerId.equals("openrouter", ignoreCase = true)) return this
     val slug = model.trim().lowercase()

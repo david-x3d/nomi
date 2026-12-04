@@ -30,6 +30,19 @@ data class PreparedMealImage(
  * produced. Re-encoding deliberately strips EXIF location, device, and timestamp metadata.
  */
 object MealImagePreprocessor {
+    /**
+     * Task-aware output sizing: meal photos need plate/food context rather than 4 MP OCR detail,
+     * cutting upload bytes and vision latency ~3x, while labels and menus keep full 2048 px detail.
+     */
+    enum class Profile(
+        val maxOutputDimension: Int,
+        val maxOutputPixels: Long,
+        val jpegQuality: Int,
+    ) {
+        MEAL_PHOTO(maxOutputDimension = 1_280, maxOutputPixels = 1_650_000L, jpegQuality = 82),
+        TEXT_DOCUMENT(maxOutputDimension = 2_048, maxOutputPixels = 4_000_000L, jpegQuality = 88),
+    }
+
     const val MAX_SOURCE_BYTES: Int = 12 * 1024 * 1024
     const val MAX_SOURCE_DIMENSION: Int = 16_384
     const val MAX_SOURCE_PIXELS: Long = 80_000_000L
@@ -37,7 +50,10 @@ object MealImagePreprocessor {
     const val MAX_OUTPUT_PIXELS: Long = 4_000_000L
     const val MAX_OUTPUT_BYTES: Int = 6 * 1024 * 1024
 
-    fun prepare(input: InputStream): PreparedMealImage {
+    fun prepare(
+        input: InputStream,
+        profile: Profile = Profile.TEXT_DOCUMENT,
+    ): PreparedMealImage {
         val source = input.readCapped(MAX_SOURCE_BYTES)
         var working: Bitmap? = null
         try {
@@ -53,7 +69,7 @@ object MealImagePreprocessor {
                 "That image contains too many pixels. Choose a smaller photo."
             }
 
-            val sampleSize = calculateSampleSize(width, height)
+            val sampleSize = calculateSampleSize(width, height, profile)
             working = BitmapFactory.decodeByteArray(
                 source,
                 0,
@@ -70,7 +86,7 @@ object MealImagePreprocessor {
                 applyExifOrientation(requireNotNull(working), readOrientation(source)),
             )
             working = requireNotNull(working).replaceWith(
-                scaleToOutputBounds(requireNotNull(working)),
+                scaleToOutputBounds(requireNotNull(working), profile),
             )
             working = requireNotNull(working).replaceWith(
                 flattenTransparency(requireNotNull(working)),
@@ -78,7 +94,7 @@ object MealImagePreprocessor {
 
             val encoded = CappedByteArrayOutputStream(MAX_OUTPUT_BYTES)
             return try {
-                check(requireNotNull(working).compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, encoded)) {
+                check(requireNotNull(working).compress(Bitmap.CompressFormat.JPEG, profile.jpegQuality, encoded)) {
                     "Nomi couldn't prepare that image."
                 }
                 PreparedMealImage(encoded.toByteArray())
@@ -91,14 +107,14 @@ object MealImagePreprocessor {
         }
     }
 
-    private fun calculateSampleSize(width: Int, height: Int): Int {
+    private fun calculateSampleSize(width: Int, height: Int, profile: Profile): Int {
         var sample = 1
         while (true) {
             val sampledWidth = ceilDivide(width, sample)
             val sampledHeight = ceilDivide(height, sample)
-            val withinBounds = sampledWidth <= MAX_OUTPUT_DIMENSION &&
-                sampledHeight <= MAX_OUTPUT_DIMENSION &&
-                sampledWidth.toLong() * sampledHeight.toLong() <= MAX_OUTPUT_PIXELS
+            val withinBounds = sampledWidth <= profile.maxOutputDimension &&
+                sampledHeight <= profile.maxOutputDimension &&
+                sampledWidth.toLong() * sampledHeight.toLong() <= profile.maxOutputPixels
             if (withinBounds) return sample
             check(sample <= MAX_SOURCE_DIMENSION / 2) { "Image sampling could not be bounded." }
             sample *= 2
@@ -143,12 +159,12 @@ object MealImagePreprocessor {
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
-    private fun scaleToOutputBounds(source: Bitmap): Bitmap {
-        val pixelScale = sqrt(MAX_OUTPUT_PIXELS.toDouble() / (source.width.toLong() * source.height))
+    private fun scaleToOutputBounds(source: Bitmap, profile: Profile): Bitmap {
+        val pixelScale = sqrt(profile.maxOutputPixels.toDouble() / (source.width.toLong() * source.height))
         val scale = minOf(
             1.0,
-            MAX_OUTPUT_DIMENSION.toDouble() / source.width,
-            MAX_OUTPUT_DIMENSION.toDouble() / source.height,
+            profile.maxOutputDimension.toDouble() / source.width,
+            profile.maxOutputDimension.toDouble() / source.height,
             pixelScale,
         )
         if (scale >= 1.0) return source
@@ -174,8 +190,6 @@ object MealImagePreprocessor {
 
     private fun ceilDivide(value: Int, divisor: Int): Int =
         ((value.toLong() + divisor - 1L) / divisor).toInt()
-
-    private const val JPEG_QUALITY = 88
 }
 
 /** Deletes only CameraCaptureController's exact app-private file shape; picker URIs are untouched. */

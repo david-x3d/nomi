@@ -66,23 +66,20 @@ internal class CaptureLoggingController(
                 }
                 val sourceItem = reading.toAnalyzedItem(currentLanguage())
                 foodCatalog.cache(sourceItem)
+                val suggestion = BarcodeAmountSupport.initialSuggestion(
+                    reading.servingLabel,
+                    sourceItem.unit,
+                )
                 BarcodeAmountUiState(
                     sourceItem = sourceItem,
-                    amount = BarcodeAmountSupport.initialSuggestion(
-                        reading.servingLabel,
-                        sourceItem.unit,
-                    ).amount,
-                    unit = BarcodeAmountSupport.initialSuggestion(
-                        reading.servingLabel,
-                        sourceItem.unit,
-                    ).unit,
+                    amount = suggestion.amount,
+                    unit = suggestion.unit,
                     compatibleUnits = BarcodeAmountSupport.compatibleUnits(sourceItem.unit),
                     mealCategory = category,
                     servingLabel = reading.servingLabel,
                 )
             }.onSuccess { amountState ->
                 if (!requests.isCurrent(request)) return@onSuccess
-                draft.mutableLoggingState.value = FoodLoggingUiState.Input("", category)
                 updateBarcodeAmountState(amountState)
             }.onFailure { error ->
                 if (error is CancellationException) throw error
@@ -181,12 +178,31 @@ internal class CaptureLoggingController(
                         if (place == null) item else item.copy(brand = item.brand ?: place)
                     },
                 )
-                draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
-                    AiProcessingStage.FINDING_NUTRITION,
-                    originalText = description,
-                    sourceUrls = listOfNotNull(preferences.value.foodResearchProvider.website()),
-                )
-                researchNutrition(intent, request).let { analysis ->
+                val partial = foodCatalog.resolvePartial(intent)
+                val analyzed = partial.toCompleteAnalysisOrNull() ?: run {
+                    draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
+                        AiProcessingStage.FINDING_NUTRITION,
+                        originalText = description,
+                        sourceUrls = listOfNotNull(preferences.value.foodResearchProvider.website()),
+                    )
+                    if (partial.resolvedByIndex.isEmpty()) {
+                        researchNutrition(intent, request)
+                    } else {
+                        val missingItems = partial.unresolvedIndexes.map(partial.reconciledIntent.items::get)
+                        val missingIntent = partial.reconciledIntent.copy(items = missingItems)
+                        val researched = researchNutrition(missingIntent, request)
+                        val researchedByIndex = partial.unresolvedIndexes.mapIndexedNotNull { pos, origIdx ->
+                            researched.items.getOrNull(pos)?.let { origIdx to it }
+                        }.toMap()
+                        FoodAnalysis(
+                            items = partial.reconciledIntent.items.indices.map { idx ->
+                                partial.resolvedByIndex[idx] ?: researchedByIndex.getValue(idx)
+                            },
+                            overallConfidence = listOfNotNull(1.0, researched.overallConfidence).minOrNull(),
+                        )
+                    }
+                }
+                analyzed.let { analysis ->
                     // Keep the visual portion caveat even when nutrition came from an exact table.
                     analysis.copy(items = analysis.items.mapIndexed { index, item ->
                         item.copy(assumptions = (item.assumptions +
@@ -195,8 +211,16 @@ internal class CaptureLoggingController(
                 }.also {
                     debug.recordRoute(
                         route = NutritionRoute.NEW_RESEARCH,
-                        decision = NutritionRoute.Decision.DIRECT,
-                        detail = "Reviewed photo description researched on the web",
+                        decision = if (partial.isComplete) {
+                            NutritionRoute.Decision.LOCAL
+                        } else {
+                            NutritionRoute.Decision.DIRECT
+                        },
+                        detail = if (partial.isComplete) {
+                            "Reviewed photo description resolved from local food catalog"
+                        } else {
+                            "Reviewed photo description researched on the web"
+                        },
                     )
                 }
             }.onSuccess { analysis ->
@@ -234,7 +258,14 @@ internal class CaptureLoggingController(
                 val analyzedItem = if (cached != null && !cached.isEstimated) {
                     cached.toAnalyzedItem("Local barcode cache")
                 } else {
-                    val product = findBarcodeProduct(barcode)
+                    val product = try {
+                        findBarcodeProduct(barcode)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Transient Open Food Facts error falls through to local estimate or AI research.
+                        null
+                    }
                     servingLabel = product?.servingSize
                     product?.toAnalyzedItemOrNull()
                         ?: cached?.toAnalyzedItem("Local barcode estimate")
@@ -256,7 +287,7 @@ internal class CaptureLoggingController(
                                     ),
                                 ),
                                 request,
-                            ).items.single()
+                            ).items.firstOrNull() ?: error("No nutrition found for barcode $barcode")
                         }
                 }
                 foodCatalog.cache(analyzedItem, barcode)

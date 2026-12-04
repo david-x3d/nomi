@@ -97,7 +97,9 @@ data class SettingsUiState(
 
     val usesExaSearch: Boolean
         get() = aiProviders.any {
-            it.provider == AiProviderKind.EXA_GEMINI || it.provider == AiProviderKind.EXA_OPEN_ROUTER
+            it.provider == AiProviderKind.EXA_GEMINI ||
+                it.provider == AiProviderKind.EXA_OPEN_ROUTER ||
+                it.provider == AiProviderKind.EXA_OPEN_AI
         }
 
     val aiKeySetup: AiKeySetup
@@ -112,7 +114,23 @@ data class SettingsUiState(
                         hasGeminiKey = research.hasPrimaryApiKey,
                         hasExaKey = research.hasSearchApiKey,
                     )
+                research.provider == AiProviderKind.EXA_OPEN_AI &&
+                    readers.all { it.provider == AiProviderKind.OPEN_AI } ->
+                    AiKeySetup.ProviderWithExa(
+                        readerProvider = AiProviderKind.OPEN_AI,
+                        hasPrimaryKey = research.hasPrimaryApiKey,
+                        hasExaKey = research.hasSearchApiKey,
+                    )
+                research.provider == AiProviderKind.EXA_OPEN_ROUTER &&
+                    readers.all { it.provider == AiProviderKind.OPEN_ROUTER } ->
+                    AiKeySetup.ProviderWithExa(
+                        readerProvider = AiProviderKind.OPEN_ROUTER,
+                        hasPrimaryKey = research.hasPrimaryApiKey,
+                        hasExaKey = research.hasSearchApiKey,
+                    )
                 research.provider != AiProviderKind.EXA_GEMINI &&
+                    research.provider != AiProviderKind.EXA_OPEN_AI &&
+                    research.provider != AiProviderKind.EXA_OPEN_ROUTER &&
                     readers.all {
                         it.provider == research.provider && it.endpoint == research.endpoint
                     } -> AiKeySetup.Single(research)
@@ -128,6 +146,13 @@ private const val ESSENTIAL_AI_TASKS = 4
 sealed interface AiKeySetup {
     /** The recommended pair: Exa + Gemini researches, Gemini reads. One Google key and one Exa key. */
     data class GeminiWithExa(val hasGeminiKey: Boolean, val hasExaKey: Boolean) : AiKeySetup
+
+    /** Another unified 2-key Exa pair such as Exa + OpenAI (GPT-6 Luna) or Exa + OpenRouter. */
+    data class ProviderWithExa(
+        val readerProvider: AiProviderKind,
+        val hasPrimaryKey: Boolean,
+        val hasExaKey: Boolean,
+    ) : AiKeySetup
 
     /** Every task on one provider, which takes one key. */
     data class Single(val provider: AiProviderSetting) : AiKeySetup

@@ -11,9 +11,11 @@ import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.preferences.ProviderSelection
 import com.nomi.app.data.preferences.providerSelection
+import com.nomi.app.data.remote.ai.CachedExaSearch
 import com.nomi.app.data.remote.ai.ExaGeminiNutritionProvider
 import com.nomi.app.data.remote.ai.ExaNutritionSearchGateway
 import com.nomi.app.data.remote.ai.OpenAiCompatibleProviders
+import com.nomi.app.data.remote.ai.OpenAiNutritionExtractor
 import com.nomi.app.data.remote.ai.OpenRouterNutritionExtractor
 import com.nomi.app.data.remote.ai.SharedExaSearch
 import com.nomi.app.di.AppContainer
@@ -48,6 +50,9 @@ internal class AiProviderAccess(
         MutableStateFlow<Map<ProviderPipeline, ProviderKeyPresence>>(emptyMap())
     val keyPresence: StateFlow<Map<ProviderPipeline, ProviderKeyPresence>> =
         mutableKeyPresence.asStateFlow()
+    private val cachedExaSearch: ExaNutritionSearchGateway by lazy {
+        CachedExaSearch(container.exaGeminiClient)
+    }
 
     /** One policy owns the order: primary research, configured fallback research, then estimate. */
     suspend fun researchNutrition(
@@ -176,7 +181,10 @@ internal class AiProviderAccess(
         onRun: suspend (ModelRun) -> Unit,
     ): List<ModelRun> {
         val prefs = loadedPreferences()
-        val account = ProviderSelection(providerId = "exa-openrouter")
+        val account = ProviderSelection(
+            providerId = "exa-openrouter",
+            reasoningEffort = prefs.foodResearchProvider.reasoningEffort,
+        )
         return container.secretStore.useSecret(secretId(account)) { readerChars ->
             val readerCredential = AiRuntimeCredential.from(readerChars.concatToString())
             container.secretStore.useSecret(exaSecretId()) { exaChars ->
@@ -201,19 +209,19 @@ internal class AiProviderAccess(
         } ?: error("Add the OpenRouter API key in Settings first.")
     }
 
-    /** Exa retrieval read by Gemini or, for Exa + OpenRouter, by the chosen OpenRouter model. */
+    /** Exa retrieval read by Gemini, OpenRouter, or direct OpenAI (e.g. gpt-6-luna). */
     private fun exaResearchProvider(
         config: AiProviderConfig,
         readerCredential: AiRuntimeCredential,
         exaCredential: AiRuntimeCredential,
-        exaSearch: ExaNutritionSearchGateway = container.exaGeminiClient,
+        exaSearch: ExaNutritionSearchGateway = cachedExaSearch,
         onResearchSources: suspend (List<String>) -> Unit = {},
     ) = ExaGeminiNutritionProvider(
         exaSearch = exaSearch,
-        geminiExtractor = if (config.kind == AiProviderKind.EXA_OPEN_ROUTER) {
-            OpenRouterNutritionExtractor(container.openAiClient)
-        } else {
-            container.exaGeminiClient
+        geminiExtractor = when (config.kind) {
+            AiProviderKind.EXA_OPEN_ROUTER -> OpenRouterNutritionExtractor(container.openAiClient)
+            AiProviderKind.EXA_OPEN_AI -> OpenAiNutritionExtractor(container.openAiClient)
+            else -> container.exaGeminiClient
         },
         exaCredential = { exaCredential },
         geminiConfig = config,
@@ -277,7 +285,7 @@ internal class AiProviderAccess(
         save(reading, readingDraft)
 
         val research = ProviderPipeline.FOOD_RESEARCH
-        if (!prefs.providerSelection(research).usesExaGemini) return
+        if (!prefs.providerSelection(research).usesExaSearch) return
         val researchDraft = prefs.keyFormDraft(research)
             .copy(apiKeyInput = key, searchApiKeyInput = searchKey)
         try {
@@ -416,10 +424,13 @@ internal class AiProviderAccess(
             withDraftOrStoredCredential(
                 input = state.apiKeyInput,
                 storedId = secretId(selection),
-                missingMessage = if (config.kind == AiProviderKind.EXA_OPEN_ROUTER) {
-                    "Enter an OpenRouter API key before testing this provider."
-                } else {
-                    "Enter a Google Gemini API key before testing this provider."
+                missingMessage = when (config.kind) {
+                    AiProviderKind.EXA_OPEN_ROUTER ->
+                        "Enter an OpenRouter API key before testing this provider."
+                    AiProviderKind.EXA_OPEN_AI ->
+                        "Enter an OpenAI API key before testing this provider."
+                    else ->
+                        "Enter a Google Gemini API key before testing this provider."
                 },
             ) { readerCredential ->
                 withDraftOrStoredCredential(
@@ -463,11 +474,16 @@ internal class KeyCheckException(val field: AiKeyField?, cause: Throwable) :
     Exception(cause.message, cause)
 
 private fun AiProviderKind.retrievesWithExa(): Boolean =
-    this == AiProviderKind.EXA_GEMINI || this == AiProviderKind.EXA_OPEN_ROUTER
+    this == AiProviderKind.EXA_GEMINI ||
+        this == AiProviderKind.EXA_OPEN_ROUTER ||
+        this == AiProviderKind.EXA_OPEN_AI
 
 /** Who issued the key an Exa research provider reads with. */
-private fun AiProviderKind.readerKeyOwner(): String =
-    if (this == AiProviderKind.EXA_OPEN_ROUTER) "OpenRouter" else "Google Gemini"
+private fun AiProviderKind.readerKeyOwner(): String = when (this) {
+    AiProviderKind.EXA_OPEN_ROUTER -> "OpenRouter"
+    AiProviderKind.EXA_OPEN_AI -> "OpenAI"
+    else -> "Google Gemini"
+}
 
 /** True for a key that is missing or that the provider refused, as opposed to a bad connection. */
 private fun Throwable.blamesCredential(): Boolean =

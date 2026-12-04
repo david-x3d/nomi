@@ -42,7 +42,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 object PendingLoggingStatus {
@@ -66,13 +68,17 @@ class PendingLoggingManager(
     private val container: AppContainer,
 ) {
     private val appContext = context.applicationContext
-    private val repository = container.repository
+    // Lazy so constructing PendingLoggingManager during Application.onCreate never initializes
+    // Room/DataStore on the main thread.
+    private val repository get() = container.repository
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val drainMutex = Mutex()
+    private val workerSemaphore = Semaphore(MAX_CONCURRENT_JOBS)
     private val installed = AtomicBoolean(false)
     private val activeJobs = ConcurrentHashMap<Long, Job>()
+    private val cancelledIds = ConcurrentHashMap.newKeySet<Long>()
 
-    private val _isOnline = MutableStateFlow(checkOnlineNow())
+    private val _isOnline = MutableStateFlow(true)
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
     private val _activeProcessingCount = MutableStateFlow(0)
@@ -80,8 +86,9 @@ class PendingLoggingManager(
 
     fun install() {
         if (!installed.compareAndSet(false, true)) return
-        registerNetworkMonitor()
         scope.launch {
+            refreshOnlineState()
+            registerNetworkMonitor()
             recoverInterruptedEntries()
             if (_isOnline.value) {
                 val pending = repository.pendingFoodLogsByStatuses(
@@ -160,6 +167,7 @@ class PendingLoggingManager(
     }
 
     fun cancel(id: Long) {
+        cancelledIds.add(id)
         activeJobs.remove(id)?.cancel()
         scope.launch {
             repository.deletePendingFoodLog(id)
@@ -200,36 +208,57 @@ class PendingLoggingManager(
                     }
                     break
                 }
-                val next = repository.pendingFoodLogsByStatuses(
+                val candidates = repository.pendingFoodLogsByStatuses(
                     listOf(PendingLoggingStatus.PROCESSING, PendingLoggingStatus.QUEUED_OFFLINE),
-                ).firstOrNull()
-                if (next == null) {
-                    PendingQueueJobService.cancel(appContext)
-                    break
-                }
+                ).filter { it.id !in cancelledIds && !activeJobs.containsKey(it.id) }
 
-                // Apply exponential backoff before retrying an item that already failed once while online.
-                if (next.attemptCount > 0) {
-                    val backoffMs = retryBackoffMillis(next.attemptCount)
-                    delay(backoffMs)
-                    if (!refreshOnlineState()) {
-                        PendingQueueJobService.scheduleWhenConnected(appContext)
+                if (candidates.isEmpty()) {
+                    val running = activeJobs.values.toList()
+                    if (running.isEmpty()) {
+                        PendingQueueJobService.cancel(appContext)
                         break
                     }
+                    // Wait for at least one active worker to finish before re-checking for retries/new rows.
+                    running.first().join()
+                    continue
                 }
 
-                _activeProcessingCount.value = 1
-                BackgroundFoodLoggingService.updateProgress(appContext, next.inputText)
-                val job = scope.launch {
-                    processSingle(next)
+                // Launch up to MAX_CONCURRENT_JOBS meals in parallel so one retrying or slow lookup
+                // never head-of-line blocks newer meals.
+                val launched = mutableListOf<Job>()
+                for (entry in candidates.take(MAX_CONCURRENT_JOBS)) {
+                    if (entry.id in cancelledIds) continue
+                    val job = scope.launch {
+                        workerSemaphore.withPermit {
+                            if (entry.id in cancelledIds) return@withPermit
+                            if (entry.attemptCount > 0) {
+                                delay(retryBackoffMillis(entry.attemptCount))
+                                if (entry.id in cancelledIds || !refreshOnlineState()) {
+                                    if (!refreshOnlineState()) {
+                                        PendingQueueJobService.scheduleWhenConnected(appContext)
+                                    }
+                                    return@withPermit
+                                }
+                            }
+                            if (entry.id in cancelledIds || repository.pendingFoodLogById(entry.id) == null) {
+                                return@withPermit
+                            }
+                            _activeProcessingCount.value = activeJobs.size.coerceAtLeast(1)
+                            BackgroundFoodLoggingService.updateProgress(appContext, entry.inputText)
+                            processSingle(entry)
+                        }
+                    }
+                    if (activeJobs.putIfAbsent(entry.id, job) == null) {
+                        launched += job
+                        job.invokeOnCompletion {
+                            activeJobs.remove(entry.id)
+                            _activeProcessingCount.value = activeJobs.size
+                        }
+                    } else {
+                        job.cancel()
+                    }
                 }
-                activeJobs[next.id] = job
-                try {
-                    job.join()
-                } finally {
-                    activeJobs.remove(next.id)
-                    _activeProcessingCount.value = 0
-                }
+                launched.forEach { it.join() }
             }
         }
     }
@@ -276,7 +305,10 @@ class PendingLoggingManager(
         }
 
         // Verify entry was not cancelled by user while processing.
-        if (repository.pendingFoodLogById(entry.id) == null) return
+        if (entry.id in cancelledIds || repository.pendingFoodLogById(entry.id) == null) {
+            cancelledIds.remove(entry.id)
+            return
+        }
 
         when (result) {
             Outcome.Saved -> {
@@ -417,6 +449,12 @@ class PendingLoggingManager(
                 )
             }
         }
+        if (!online) {
+            val queued = repository.pendingFoodLogsByStatuses(listOf(PendingLoggingStatus.QUEUED_OFFLINE))
+            if (queued.isNotEmpty()) {
+                PendingQueueJobService.scheduleWhenConnected(appContext)
+            }
+        }
     }
 
     private fun registerNetworkMonitor() {
@@ -429,9 +467,10 @@ class PendingLoggingManager(
                 request,
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
+                        val validated = checkOnlineNow()
                         val wasOffline = !_isOnline.value
-                        _isOnline.value = true
-                        if (wasOffline) {
+                        _isOnline.value = validated
+                        if (validated && wasOffline) {
                             scope.launch {
                                 val queued = repository.pendingFoodLogsByStatuses(
                                     listOf(PendingLoggingStatus.QUEUED_OFFLINE, PendingLoggingStatus.PROCESSING),
@@ -508,6 +547,7 @@ class PendingLoggingManager(
     private companion object {
         const val ENTRY_TIMEOUT_MILLIS = 180_000L
         const val MAX_ONLINE_NETWORK_RETRIES = 3
+        const val MAX_CONCURRENT_JOBS = 3
 
         fun retryBackoffMillis(attemptCount: Int): Long = when (attemptCount) {
             1 -> 2_000L

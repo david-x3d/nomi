@@ -162,13 +162,28 @@ fun NomiNotesTodayScreen(
     val itemSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
     val itemFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val contentSizeSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
-    val pendingDeletedFoods = pendingDeletions.filterValues { it.date == state.date }
+    val pendingDeletedFoods = remember(pendingDeletions, state.date) {
+        pendingDeletions.filterValues { it.date == state.date }
+    }
     // The fox reads the app's state, never the user's day: there is no mood for eating too
     // much or too little, because a mascot with an opinion about a number is one you stop
     // opening the app to avoid.
-    val hasBackgroundProcessing = pendingFoodLogs.any { it.status == PendingLoggingStatus.PROCESSING }
-    val hasFailedPending = pendingFoodLogs.any { it.status == PendingLoggingStatus.FAILED }
-    val queuedOfflineCount = pendingFoodLogs.count { it.status == PendingLoggingStatus.QUEUED_OFFLINE }
+    val pendingCounts = remember(pendingFoodLogs) {
+        var processing = false
+        var failed = false
+        var offline = 0
+        for (item in pendingFoodLogs) {
+            when (item.status) {
+                PendingLoggingStatus.PROCESSING -> processing = true
+                PendingLoggingStatus.FAILED -> failed = true
+                PendingLoggingStatus.QUEUED_OFFLINE -> offline++
+            }
+        }
+        Triple(processing, failed, offline)
+    }
+    val hasBackgroundProcessing = pendingCounts.first
+    val hasFailedPending = pendingCounts.second
+    val queuedOfflineCount = pendingCounts.third
     val foxMood = when {
         loggingState is FoodLoggingUiState.Error || hasFailedPending -> NomiFoxMood.CONCERNED
         loggingState is FoodLoggingUiState.Processing || state.isLoading || hasBackgroundProcessing -> NomiFoxMood.CURIOUS
@@ -181,11 +196,18 @@ fun NomiNotesTodayScreen(
     }
     // Back means "forget what I just said" while the bar is listening, not "leave the day".
     BackHandler(enabled = dictation.isActive) { dictation.cancel() }
-    val pendingEntries = pendingDeletedFoods.values.map(PendingFoodDeletion::entry)
-    val displayedEntries = remember(state.entries, pendingEntries) {
-        (state.entries + pendingEntries)
-            .distinctBy(TodayFoodEntry::id)
-            .sortedBy(TodayFoodEntry::time)
+    val displayedEntries = remember(state.entries, pendingDeletedFoods) {
+        if (pendingDeletedFoods.isEmpty()) {
+            state.entries
+        } else {
+            (state.entries + pendingDeletedFoods.values.map(PendingFoodDeletion::entry))
+                .distinctBy(TodayFoodEntry::id)
+                .sortedBy(TodayFoodEntry::time)
+        }
+    }
+    val visibleActionBarState = remember(state, pendingDeletedFoods) {
+        if (pendingDeletedFoods.isEmpty()) state
+        else state.copy(entries = state.entries.filter { it.id !in pendingDeletedFoods })
     }
 
     Scaffold(
@@ -222,7 +244,7 @@ fun NomiNotesTodayScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     NotesFloatingActionRow(
-                        state = state.copy(entries = state.entries.filter { it.id !in pendingDeletedFoods }),
+                        state = visibleActionBarState,
                         dictation = dictation,
                         onGoals = { haptics.selected(); showGoals = true },
                         onVoice = { haptics.selected(); dictation.start() },
@@ -366,6 +388,9 @@ fun NomiNotesTodayScreen(
                     }
                 }
                 items(entries, key = TodayFoodEntry::id) { entry ->
+                    val rowEditingText = if (entry.id == editedEntryId && loggingState is FoodLoggingUiState.Input) {
+                        loggingState.text
+                    } else null
                     Column(
                         modifier = Modifier.animateItem(
                             fadeInSpec = itemFadeSpec,
@@ -374,7 +399,7 @@ fun NomiNotesTodayScreen(
                         ),
                     ) {
                         TodayEntryRow(
-                            entry, pendingDeletedFoods[entry.id], editedEntryId, loggingState, composer.caret,
+                            entry, pendingDeletedFoods[entry.id], rowEditingText, composer.caret,
                             onCaretChanged = { composer.caret = it },
                             onCloseComposer = composer::close,
                             onTextChanged, onAnalyze, onDismissDraft, onDeleteFoodImmediately,
@@ -472,12 +497,18 @@ private fun NotesHeader(
         animationSpec = tween(durationMillis = 420),
         label = "Nomi mood halo",
     )
-    val headerBrush = Brush.verticalGradient(
-        colors = listOf(
-            foxHalo.copy(alpha = 0.24f),
-            MaterialTheme.colorScheme.surfaceContainerLowest,
-        ),
-    )
+    val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
+    val headerBrush = remember(foxHalo, surfaceLowest) {
+        Brush.verticalGradient(
+            colors = listOf(
+                foxHalo.copy(alpha = 0.24f),
+                surfaceLowest,
+            ),
+        )
+    }
+    val dateFormatter = remember(datePattern, locale) {
+        DateTimeFormatter.ofPattern(datePattern, locale)
+    }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         tonalElevation = 0.dp,
@@ -605,9 +636,7 @@ private fun NotesHeader(
                         label = "selected day",
                     ) { displayedDate ->
                         Text(
-                            text = displayedDate.format(
-                                DateTimeFormatter.ofPattern(datePattern, locale),
-                            ),
+                            text = displayedDate.format(dateFormatter),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,

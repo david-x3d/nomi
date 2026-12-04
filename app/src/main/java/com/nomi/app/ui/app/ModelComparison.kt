@@ -15,8 +15,8 @@ internal const val MAX_COMPARED_MODELS = 4
  * the model Exa + Gemini uses, and at $0.75 / $3.75 per million tokens it is under the ceiling.
  */
 internal val SUGGESTED_COMPARISON_MODELS = listOf(
-    DEFAULT_EXA_OPENROUTER_MODEL,
     "openai/gpt-6-luna",
+    DEFAULT_EXA_OPENROUTER_MODEL,
     "qwen/qwen3.8-flash",
     "google/gemini-3.8-flash",
 )
@@ -38,7 +38,7 @@ internal suspend fun compareModels(
     models: List<String>,
     research: suspend (model: String) -> FoodAnalysis,
     onRun: suspend (ModelRun) -> Unit,
-    clock: () -> Long = System::currentTimeMillis,
+    clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ): List<ModelRun> = coroutineScope {
     models.distinct().take(MAX_COMPARED_MODELS).map { model ->
         async {
