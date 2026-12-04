@@ -280,6 +280,17 @@ object AiResponseValidator {
         if (item.calories >= 20 && macroCalories > item.calories * 2.0 + 50) {
             throw AiValidationException("Calories and macronutrients are inconsistent")
         }
+        if (macroCalories >= 15 && item.calories >= 120) {
+            val ratio = item.calories / macroCalories
+            val isAlcoholic = ALCOHOL_KEYWORDS.containsMatchIn(
+                listOfNotNull(item.name, item.brand, item.sourceProductName).joinToString(" "),
+            )
+            // Catch kilojoules accidentally copied into kcal (~4.184x macro energy) or extreme
+            // energy hallucinations where calories far exceed what the macros can produce.
+            if (!isAlcoholic && ratio in 3.5..4.8) {
+                throw AiValidationException("Calories appear to be in kilojoules (kJ) instead of kcal")
+            }
+        }
     }
 
     private fun validateQuantityResolution(
@@ -360,6 +371,10 @@ object AiResponseValidator {
             throw AiValidationException("$field contains an invalid character")
         }
     }
+
+    private val ALCOHOL_KEYWORDS = Regex(
+        "(?i)\\b(?:beer|bier|pils|weizen|lager|ipa|ale|wine|wein|rotwein|weisswein|prosecco|sekt|champagne|vodka|wodka|gin|rum|whiskey|whisky|tequila|schnaps|lik[öo]r|liqueur|cocktail|spritz|aperol|cidre|cider|radler)\\b",
+    )
 
     private val FAILURE_MESSAGE_PHRASES = listOf(
         "no sufficient", "insufficient", "no evidence", "evidence found", "not found",

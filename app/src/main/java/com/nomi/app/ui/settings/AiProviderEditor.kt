@@ -45,6 +45,8 @@ import com.nomi.app.ai.model.AiProviderKind
 import com.nomi.app.ai.model.AiReasoningEffort
 import com.nomi.app.ui.components.NomiMenu
 import com.nomi.app.ui.components.NomiMenuItem
+import com.nomi.app.data.preferences.DEFAULT_DIRECT_OPENAI_MODEL
+import com.nomi.app.data.preferences.DEFAULT_EXA_OPENAI_MODEL
 import com.nomi.app.data.preferences.DEFAULT_EXA_OPENROUTER_MODEL
 import com.nomi.app.data.preferences.DEFAULT_OPENROUTER_MODEL
 import com.nomi.app.data.preferences.DEFAULT_OPENROUTER_RESEARCH_MODEL
@@ -112,7 +114,8 @@ fun AiProviderEditorScreen(
     )
     val usesExaGemini = state.provider == AiProviderKind.EXA_GEMINI
     val usesExaOpenRouter = state.provider == AiProviderKind.EXA_OPEN_ROUTER
-    val usesExa = usesExaGemini || usesExaOpenRouter
+    val usesExaOpenAi = state.provider == AiProviderKind.EXA_OPEN_AI
+    val usesExa = usesExaGemini || usesExaOpenRouter || usesExaOpenAi
     val hasReasoningKey = state.hasStoredApiKey || state.apiKeyInput.isNotBlank()
     val hasSearchKey = !usesExa ||
         state.hasStoredSearchApiKey || state.searchApiKeyInput.isNotBlank()
@@ -258,6 +261,7 @@ fun AiProviderEditorScreen(
             val keyName = when {
                 usesExaGemini || state.provider == AiProviderKind.GEMINI -> nomiString("Google Gemini API key")
                 usesExaOpenRouter -> nomiString("OpenRouter API key")
+                usesExaOpenAi -> nomiFormat("{0} API key", "OpenAI")
                 else -> nomiString("API key")
             }
             NomiSecretField(
@@ -277,8 +281,10 @@ fun AiProviderEditorScreen(
                 )
             }
             if (state.provider == AiProviderKind.OPEN_ROUTER || usesExaOpenRouter) {
-                // Kept locally while typing, so a save echoing back never moves the cursor.
-                var slug by rememberSaveable { mutableStateOf(openRouterPreferredProvider) }
+                // Keyed on external preference updates while preserving cursor during typing.
+                var slug by rememberSaveable(openRouterPreferredProvider) {
+                    mutableStateOf(openRouterPreferredProvider)
+                }
                 NomiTextField(
                     value = slug,
                     onValueChange = {
@@ -452,7 +458,11 @@ private val SEARCHING_PROVIDERS = listOf(
  */
 private fun providersFor(purpose: String): List<AiProviderKind> = when (purpose) {
     "Food research" ->
-        listOf(AiProviderKind.EXA_GEMINI, AiProviderKind.EXA_OPEN_ROUTER) + SEARCHING_PROVIDERS
+        listOf(
+            AiProviderKind.EXA_GEMINI,
+            AiProviderKind.EXA_OPEN_AI,
+            AiProviderKind.EXA_OPEN_ROUTER,
+        ) + SEARCHING_PROVIDERS
     "Fallback" -> SEARCHING_PROVIDERS
     else -> listOf(AiProviderKind.GEMINI) + SEARCHING_PROVIDERS
 }
@@ -501,7 +511,9 @@ private fun AiProviderKind.canonicalEndpoint(): String? = when (this) {
     AiProviderKind.OPEN_ROUTER,
     AiProviderKind.EXA_OPEN_ROUTER,
     -> "https://openrouter.ai/api/v1"
-    AiProviderKind.OPEN_AI -> "https://api.openai.com/v1"
+    AiProviderKind.OPEN_AI,
+    AiProviderKind.EXA_OPEN_AI,
+    -> "https://api.openai.com/v1"
     AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE -> null
 }
 
@@ -514,8 +526,13 @@ private fun AiProviderKind.suggestedModel(purpose: String): String = when (this)
     } else {
         DEFAULT_OPENROUTER_MODEL
     }
-    AiProviderKind.OPEN_AI -> if (purpose == "Fallback") "gpt-5.2" else ""
+    AiProviderKind.OPEN_AI -> if (purpose == "Fallback" || purpose == "Food research") {
+        "gpt-4o-search-preview"
+    } else {
+        DEFAULT_DIRECT_OPENAI_MODEL
+    }
     AiProviderKind.EXA_GEMINI -> SUGGESTED_GEMINI_MODEL
+    AiProviderKind.EXA_OPEN_AI -> DEFAULT_EXA_OPENAI_MODEL
     AiProviderKind.EXA_OPEN_ROUTER -> DEFAULT_EXA_OPENROUTER_MODEL
     AiProviderKind.GEMINI -> SUGGESTED_GEMINI_MODEL
     AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE -> ""
@@ -526,9 +543,16 @@ private fun AiProviderKind.suggestedModel(purpose: String): String = when (this)
  * the research price ceiling, which refuses anything dearer anyway.
  */
 private val SUGGESTED_EXA_OPENROUTER_MODELS = listOf(
-    DEFAULT_EXA_OPENROUTER_MODEL,
     "openai/gpt-6-luna",
+    DEFAULT_EXA_OPENROUTER_MODEL,
     "qwen/qwen3.8-flash",
+    "google/gemini-3.8-flash",
+)
+
+private val SUGGESTED_EXA_OPENAI_MODELS = listOf(
+    DEFAULT_EXA_OPENAI_MODEL,
+    "gpt-5-mini",
+    "gpt-5.2",
 )
 
 /**
@@ -541,11 +565,16 @@ private fun AiProviderKind.modelSuggestions(purpose: String): List<String> {
     val searches = purpose == "Food research" || purpose == "Fallback"
     return when (this) {
         AiProviderKind.OPEN_ROUTER ->
-            listOf(if (purpose == "Food research") DEFAULT_OPENROUTER_RESEARCH_MODEL else DEFAULT_OPENROUTER_MODEL)
+            if (purpose == "Food research") {
+                listOf(DEFAULT_OPENROUTER_RESEARCH_MODEL, "openai/gpt-6-luna:online")
+            } else {
+                listOf("openai/gpt-6-luna", DEFAULT_OPENROUTER_MODEL)
+            }
         AiProviderKind.PERPLEXITY -> listOf("sonar", "sonar-pro")
         AiProviderKind.OPEN_AI ->
-            if (searches) listOf("gpt-4o-search-preview", "gpt-5.2") else listOf("gpt-5.2")
+            if (searches) listOf("gpt-4o-search-preview") else listOf(DEFAULT_DIRECT_OPENAI_MODEL, "gpt-5.2")
         AiProviderKind.EXA_GEMINI -> listOf(SUGGESTED_GEMINI_MODEL)
+        AiProviderKind.EXA_OPEN_AI -> SUGGESTED_EXA_OPENAI_MODELS
         AiProviderKind.EXA_OPEN_ROUTER -> SUGGESTED_EXA_OPENROUTER_MODELS
         AiProviderKind.GEMINI -> listOf(SUGGESTED_GEMINI_MODEL)
         AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE -> emptyList()
@@ -558,7 +587,9 @@ internal fun AiProviderKind.keyPageUrl(): String? = when (this) {
     AiProviderKind.EXA_OPEN_ROUTER,
     -> "https://openrouter.ai/keys"
     AiProviderKind.PERPLEXITY -> "https://www.perplexity.ai/settings/api"
-    AiProviderKind.OPEN_AI -> "https://platform.openai.com/api-keys"
+    AiProviderKind.OPEN_AI,
+    AiProviderKind.EXA_OPEN_AI,
+    -> "https://platform.openai.com/api-keys"
     AiProviderKind.EXA_GEMINI,
     AiProviderKind.GEMINI,
     -> "https://aistudio.google.com/apikey"
@@ -571,7 +602,9 @@ internal fun AiProviderKind.keyPageName(): String = when (this) {
     AiProviderKind.EXA_OPEN_ROUTER,
     -> "OpenRouter"
     AiProviderKind.PERPLEXITY -> "Perplexity"
-    AiProviderKind.OPEN_AI -> "OpenAI"
+    AiProviderKind.OPEN_AI,
+    AiProviderKind.EXA_OPEN_AI,
+    -> "OpenAI"
     AiProviderKind.EXA_GEMINI,
     AiProviderKind.GEMINI,
     -> "Google AI Studio"
@@ -584,6 +617,7 @@ internal const val EXA_KEY_PAGE_URL = "https://dashboard.exa.ai/api-keys"
 internal fun AiProviderKind.localizedDisplayName(): String = when (this) {
     AiProviderKind.PERPLEXITY -> "Perplexity"
     AiProviderKind.EXA_GEMINI -> "Exa + Gemini"
+    AiProviderKind.EXA_OPEN_AI -> "Exa + OpenAI"
     AiProviderKind.EXA_OPEN_ROUTER -> "Exa + OpenRouter"
     AiProviderKind.OPEN_ROUTER -> "OpenRouter"
     AiProviderKind.OPEN_AI -> "OpenAI"

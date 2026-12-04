@@ -6,8 +6,12 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 object AiPrompts {
-    fun parseFood(text: String): String = """
-        You convert natural-language meal descriptions into strict JSON.
+    /**
+     * Static system instructions for meal parsing. Kept constant across requests so providers
+     * with automatic prefix caching (OpenAI / GPT-6, Anthropic, Gemini, OpenRouter) cache it.
+     */
+    fun parseFoodSystemPrompt(): String = """
+        You are Nomi's structured multilingual food parser. Convert natural-language meal descriptions into strict JSON.
         The input may be in any language Nomi supports - English, German, Spanish, French,
         Italian, Dutch, Portuguese, Albanian, Swedish, or Turkish. Preserve the user's language
         but normalize units.
@@ -47,11 +51,12 @@ object AiPrompts {
         An explicit user quantity or package size is authoritative. Never replace it with a
         currently sold size found online or with a typical serving. Resolve package math to the
         consumed g/ml amount: "55% of a 320g package" is quantity=176, unit="g";
-        "half of a 200g bag" is 100 g; "two thirds of a 200g bag" is 133.33333333333334 g.
+        "half of a 200g bag" is 100 g; "two thirds of a 200g bag" is 133.33333333333334 g;
+        "a quarter of a 450g jar" is 112.5 g.
         Preserve the original fraction/percentage wording in assumptions. If no size is stated,
         do not introduce a US package size. Deterministic app code reconciles this after parsing,
         so provider output cannot override it.
-        Recognize mg, g, kg, ml, EL/Essloeffel/tbsp/tablespoon, and
+        Recognize mg, g, kg, ml, cl, dl, l, EL/Essloeffel/tbsp/tablespoon, and
         TL/Teeloeffel/tsp/teaspoon. In German, an unqualified Löffel/Loeffel means one
         Esslöffel unless the user says Teelöffel/TL; record that interpretation in assumptions.
         Normalize mg and kg to grams. One German tablespoon/EL is exactly 15 ml and one German
@@ -73,15 +78,13 @@ object AiPrompts {
             "assumptions": [string]
           }]
         }
-
-        User input: ${text.trim()}
     """.trimIndent()
 
-    fun researchNutrition(
-        intent: ParsedFoodIntent,
-        json: Json,
-        localeCountry: String? = null,
-    ): String = """
+    fun parseFoodUserPrompt(text: String): String = "User input: ${text.trim()}"
+
+    fun parseFood(text: String): String = "${parseFoodSystemPrompt()}\n\n${parseFoodUserPrompt(text)}"
+
+    fun researchNutritionSystemPrompt(): String = """
         You MUST perform live web research for every structured input item. Never answer from model
         memory and never return a model-only guess. For generic foods and branded foods without an
         exact fetched official manufacturer table, compare at least two independent websites with
@@ -133,6 +136,9 @@ object AiPrompts {
         never invent a domain, title, or citation. Before answering, sanity-check each item:
         protein*4 + carbohydrates*4 + fat*9 must roughly match the source calories; if it is far
         off, re-read the source for unit or serving mistakes instead of returning it.
+        ENERGY MUST BE IN KILOCALORIES (kcal), NEVER KILOJULES (kJ): European tables often print
+        "2252 kJ / 539 kcal". Always report 539 in `calories`, never 2252. If a source prints only
+        kJ, convert with kcal = kJ / 4.184.
         BRANDED SEARCH-AND-FETCH WORKFLOW - FOLLOW THESE STEPS IN ORDER:
         1. EXACT-PRODUCT SEARCH: use the available web-search tool with the quoted brand, complete
         product name, variant/flavour, market, and a nutrition term such as Naehrwerte or nutrition.
@@ -192,10 +198,9 @@ object AiPrompts {
         5. international/US source;
         6. a clearly labeled estimate only after live search found no reliable product-specific data.
         A lower-priority source is a fallback, not permission to replace a German quantity.
-        The user's locale country is ${localeCountry?.takeIf { it.isNotBlank() } ?: "unknown"}.
-        If it is DE, prefer the official German manufacturer/restaurant product page and German
-        product formulation. Use another country's source only when no appropriate German source
-        is available, and identify that source country.
+        If the user's locale country is DE, prefer the official German manufacturer/restaurant
+        product page and German product formulation. Use another country's source only when no
+        appropriate German source is available, and identify that source country.
 
         PRODUCT IDENTITY: Treat `name`, `brand`, and product-identity assumptions in the structured
         input as search hints for the exact product, not as generic words to translate. Search the
@@ -296,7 +301,6 @@ object AiPrompts {
             "name": string,
             "brand": string|null,
             "quantity": positive number,
-
             "unit": string,
             "gramsEquivalent": positive number|null,
             "resolvedVolumeMl": positive number|null,
@@ -331,11 +335,24 @@ object AiPrompts {
           }],
           "overallConfidence": number|null
         }
+    """.trimIndent()
 
+    fun researchNutritionUserPrompt(
+        intent: ParsedFoodIntent,
+        json: Json,
+        localeCountry: String? = null,
+    ): String = """
+        The user's locale country is ${localeCountry?.takeIf { it.isNotBlank() } ?: "unknown"}.
         Structured meal: ${json.encodeToString(intent)}
     """.trimIndent()
 
-    fun researchNutritionAmountResolution(
+    fun researchNutrition(
+        intent: ParsedFoodIntent,
+        json: Json,
+        localeCountry: String? = null,
+    ): String = "${researchNutritionSystemPrompt()}\n\n${researchNutritionUserPrompt(intent, json, localeCountry)}"
+
+    fun researchNutritionAmountResolutionUserPrompt(
         intent: ParsedFoodIntent,
         json: Json,
         localeCountry: String? = null,
@@ -345,7 +362,7 @@ object AiPrompts {
             val item = intent.items.getOrNull(index)
             "item ${index + 1} (${item?.brand?.let { "$it " }.orEmpty()}${item?.name ?: "unknown"})"
         }
-        return researchNutrition(intent, json, localeCountry) + "\n\n" + """
+        return researchNutritionUserPrompt(intent, json, localeCountry) + "\n\n" + """
             AMOUNT-RESOLUTION RETRY: The previous live search found nutrition, but it omitted the
             exact conversion required to match the user's amount for: $targets.
             Perform a fresh, targeted live web search for each listed product's individual weight.
@@ -369,6 +386,14 @@ object AiPrompts {
         """.trimIndent()
     }
 
+    fun researchNutritionAmountResolution(
+        intent: ParsedFoodIntent,
+        json: Json,
+        localeCountry: String? = null,
+        unresolvedItemIndexes: List<Int>,
+    ): String = "${researchNutritionSystemPrompt()}\n\n" +
+        researchNutritionAmountResolutionUserPrompt(intent, json, localeCountry, unresolvedItemIndexes)
+
     /**
      * The last resort when sourced research cannot produce a usable result.
      *
@@ -377,19 +402,14 @@ object AiPrompts {
      * contract stays identical to [researchNutrition] so the same deterministic normalizer scales
      * the answer, and every item is marked as an estimate before it is shown.
      */
-    fun estimateNutrition(
-        intent: ParsedFoodIntent,
-        json: Json,
-        localeCountry: String? = null,
-    ): String = """
+    fun estimateNutritionSystemPrompt(): String = """
         Estimate the nutrition of the structured meal below from your own food knowledge.
         No web research is required and no citation is expected. You MUST return a result for
         every item that can be estimated defensibly: never return an empty list or zero
         calories with zero macros for a food that contains energy.
 
-        Answer for the user's market (locale country
-        ${localeCountry?.takeIf { it.isNotBlank() } ?: "unknown"}) and for the most common
-        variety, cut, brand formulation, or preparation when the input does not specify one.
+        Answer for the user's market (locale country given in the user message) and for the most
+        common variety, cut, brand formulation, or preparation when the input does not specify one.
         State every such choice in `assumptions` in the language of the input. Prefer the
         slightly higher plausible values so tracking errs against under-counting.
 
@@ -402,6 +422,7 @@ object AiPrompts {
         - `calories`, `proteinGrams`, `carbohydrateGrams`, `fatGrams`, and `fiberGrams` MUST be
           the values for 100 g / 100 ml, NOT for the logged amount. Nomi scales them itself, so
           pre-scaled values would be counted twice.
+        - Report energy strictly in KILOCALORIES (kcal), never kJ.
         - For count/household units, keep quantity/unit unchanged. Resolve a defensible
           food-specific total mass in `gramsEquivalent` or total volume in `resolvedVolumeMl`.
           Never put millilitres in gramsEquivalent. Explain any estimate in assumptions.
@@ -467,9 +488,22 @@ object AiPrompts {
           }],
           "overallConfidence": number|null
         }
+    """.trimIndent()
 
+    fun estimateNutritionUserPrompt(
+        intent: ParsedFoodIntent,
+        json: Json,
+        localeCountry: String? = null,
+    ): String = """
+        User locale country: ${localeCountry?.takeIf { it.isNotBlank() } ?: "unknown"}
         Structured meal: ${json.encodeToString(intent)}
     """.trimIndent()
+
+    fun estimateNutrition(
+        intent: ParsedFoodIntent,
+        json: Json,
+        localeCountry: String? = null,
+    ): String = "${estimateNutritionSystemPrompt()}\n\n${estimateNutritionUserPrompt(intent, json, localeCountry)}"
 
     /**
      * The routing decision, made by the cheapest model available.
@@ -480,7 +514,7 @@ object AiPrompts {
      * the food leaves the wrong nutrition behind a number the user trusts more for having
      * corrected it. So anything uncertain is sent to research.
      */
-    fun classifyFoodEdit(current: PortionContext, edit: String, json: Json): String = """
+    fun classifyFoodEditSystemPrompt(): String = """
         Classify what the user's correction changes about an already-researched food. Return
         strict JSON only. Do not calculate nutrition and do not restate the food.
 
@@ -506,11 +540,8 @@ object AiPrompts {
         Use SCALE for fractions, percentages and multipliers; use SET_QUANTITY only when the
         user names an explicit new amount with a unit. Omit `portion` for every other type.
 
-        Recognize mg/g/kg and EL/Essloeffel/tbsp/tablespoon or TL/Teeloeffel/tsp/teaspoon. An
-        unqualified German Löffel/Loeffel means EL.
-
-        Current item: ${json.encodeToString(current)}
-        User correction: ${edit.trim()}
+        Recognize mg/g/kg, ml/cl/dl/l, and EL/Essloeffel/tbsp/tablespoon or TL/Teeloeffel/tsp/teaspoon.
+        An unqualified German Löffel/Loeffel means EL.
 
         Shape:
         {
@@ -526,19 +557,24 @@ object AiPrompts {
         }
     """.trimIndent()
 
-    fun adjustPortion(current: PortionContext, correction: String, json: Json): String = """
+    fun classifyFoodEditUserPrompt(current: PortionContext, edit: String, json: Json): String = """
+        Current item: ${json.encodeToString(current)}
+        User correction: ${edit.trim()}
+    """.trimIndent()
+
+    fun classifyFoodEdit(current: PortionContext, edit: String, json: Json): String =
+        "${classifyFoodEditSystemPrompt()}\n\n${classifyFoodEditUserPrompt(current, edit, json)}"
+
+    fun adjustPortionSystemPrompt(): String = """
         Interpret only the requested portion change. Do not calculate new calories or macros.
         Return a mathematically consistent quantity multiplier for the app to validate and apply.
-        Recognize mg/g/kg and EL/Essloeffel/tbsp/tablespoon or
+        Recognize mg/g/kg, ml/cl/dl/l, and EL/Essloeffel/tbsp/tablespoon or
         TL/Teeloeffel/tsp/teaspoon. An unqualified German Löffel/Loeffel means EL. Use exactly
         15 ml per tablespoon/EL and 5 ml per teaspoon/TL.
         Do not convert spoon volume to mass unless an exact total gram equivalent is already
         supplied; never assume density.
         If the statement is ambiguous, set requiresConfirmation true and describe the proposed
         interpretation. Return only strict JSON.
-
-        Current item: ${json.encodeToString(current)}
-        User correction: ${correction.trim()}
 
         Shape:
         {
@@ -550,6 +586,14 @@ object AiPrompts {
           "requiresConfirmation": boolean
         }
     """.trimIndent()
+
+    fun adjustPortionUserPrompt(current: PortionContext, correction: String, json: Json): String = """
+        Current item: ${json.encodeToString(current)}
+        User correction: ${correction.trim()}
+    """.trimIndent()
+
+    fun adjustPortion(current: PortionContext, correction: String, json: Json): String =
+        "${adjustPortionSystemPrompt()}\n\n${adjustPortionUserPrompt(current, correction, json)}"
 
     /**
      * Reading a printed nutrition table. Nothing here is researched or estimated - the numbers
@@ -620,9 +664,10 @@ object AiPrompts {
      * description. A calorie figure guessed from pixels would look exactly as authoritative as
      * a researched one and be worth nothing, so it is forbidden outright.
      */
-    fun identifyFoodFromPhoto(): String = """
+    fun identifyFoodFromPhoto(languageCode: String? = null): String = """
         Describe the food in this image so it can be researched afterwards. You are the eyes of
         this pipeline, not its source of nutrition.
+        ${languageCode?.takeIf(String::isNotBlank)?.let { "Write food names and notes in the user's language ($it), while keeping exact printed brand/product names unchanged." }.orEmpty()}
 
         NEVER report calories, macros, or any nutrition value, and never estimate them silently.
         A separate research step looks up real published nutrition from your description. Your
@@ -631,9 +676,13 @@ object AiPrompts {
         For each distinct food, drink, side, sauce, or topping you can see, report:
         - `name`: what it is, as specifically as the image supports ("salmon nigiri", not "sushi").
           Include the preparation when it is visible: grilled, fried, breaded, raw, steamed.
+        - `brand`: the exact visible brand or chain name if packaging, logo, or wrapper is visible
+          in the image; otherwise null. Never guess a brand.
+        - `preparation`: visible cooking method ("grilled", "pan-fried", "deep-fried", "breaded",
+          "steamed", "raw", "baked", "creamy sauce") when observable; otherwise null.
         - `visibleIngredients`: components you can actually see - toppings, garnishes, dressings,
-          visible cheese, sauces on or beside the dish. Do not list ingredients you merely expect
-          a dish to contain.
+          visible cheese, cooking oil/butter sheen, sauces on or beside the dish. Do not list
+          ingredients you merely expect a dish to contain.
         - `estimatedQuantity` and `unit`: count the pieces when they are countable ("8", "pieces");
           otherwise estimate the served portion.
         - `estimatedGrams`: your best estimate of the total mass of that item, for the whole
@@ -644,11 +693,16 @@ object AiPrompts {
         eight, not "some".
 
         ESTIMATE THE WEIGHT FROM VISIBLE SCALE CUES for each food, including countable pieces.
-        Use plate diameter, bowl or cup size, cutlery (fork, spoon, knife), or clearly identifiable
-        packaging as references. Compare food coverage with the usable inner plate area, and
-        consider mound height, thickness, bowl fill level, piece count, perspective, stacking,
-        and the food's likely density/preparation. A wide thin layer and a tall heap do not weigh
-        the same. Estimate each separate component without double-counting toppings or sides.
+        Use plate diameter, bowl or cup size, cutlery (fork ~19 cm, knife ~21 cm, tablespoon ~15 ml),
+        or clearly identifiable packaging as references. Calibrate against realistic food densities:
+        a fist-sized mound of cooked rice/pasta is ~150-180 g; a palm-sized grilled meat/fish fillet
+        (~1.5-2 cm thick) is ~130-160 g; leafy salad is light (~25-50 g per handful); creamy sauces,
+        dressings, grated cheese, nuts, and visible oil/butter are dense and calorie-significant
+        (estimate them explicitly as separate items when substantial, e.g., 20-30 g dressing or 10 g oil).
+        Compare food coverage with the usable inner plate area, and consider mound height, thickness,
+        bowl fill level, piece count, perspective, stacking, and the food's likely density/preparation.
+        A wide thin layer and a tall heap do not weigh the same. Estimate each separate component
+        without double-counting toppings or sides.
         Report edible food only: exclude the plate, container, bones and other inedible parts.
         Prefer a clearly readable scale weight or printed portion weight when it actually applies
         to the food shown; a package's net weight is not automatically the amount served.
@@ -681,6 +735,8 @@ object AiPrompts {
         {
           "items": [{
             "name": string,
+            "brand": string|null,
+            "preparation": string|null,
             "visibleIngredients": [string],
             "estimatedQuantity": positive number|null,
             "unit": string|null,

@@ -15,6 +15,11 @@ enum class AiProviderKind {
      */
     EXA_OPEN_ROUTER,
     /**
+     * One Exa retrieval request followed by one direct OpenAI structured extraction request
+     * (e.g. gpt-6-luna), sharing the OpenAI API key with other OpenAI tasks.
+     */
+    EXA_OPEN_AI,
+    /**
      * Google Gemini on its own, for the tasks that read text or a photo and search nothing.
      * It runs on the same Google key as [EXA_GEMINI], so the pair needs two keys, not three.
      */
@@ -329,6 +334,8 @@ data class NutritionLabelReading(
 @Serializable
 data class VisionFoodItem(
     val name: String,
+    val brand: String? = null,
+    val preparation: String? = null,
     val visibleIngredients: List<String> = emptyList(),
     val estimatedQuantity: Double? = null,
     val unit: String? = null,

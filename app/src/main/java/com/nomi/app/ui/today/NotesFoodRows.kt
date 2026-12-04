@@ -325,7 +325,7 @@ private fun NotesFoodRow(
     fun closeQuickActions() {
         showQuickActions = false
     }
-    val finalDescription = entry.rowDescription()
+    val finalDescription = remember(entry.name, entry.brand) { entry.rowDescription() }
     val originalDescription = entry.revealText?.trim()
         ?.takeIf { it.isNotBlank() && it != finalDescription }
     var showOriginal by remember(entry.id, originalDescription) {
@@ -365,14 +365,28 @@ private fun NotesFoodRow(
     val description = if (showOriginal) originalDescription.orEmpty() else finalDescription
     val locale = nomiLocale()
     val isGrouped = entry.groupItems.size > 1
-    val amountDisplay = entry.quantityDisplay(locale).withContext
+    val amountDisplay = remember(entry.amount, entry.unit, entry.grams, entry.amountText, locale) {
+        entry.quantityDisplay(locale).withContext
+    }
     val detailsLabel = nomiFormat("Nutrition for {0}", entry.name)
     val writeLabel = nomiFormat("Rewrite {0}", entry.name)
     val primaryClickLabel = writeLabel
-    val summaryProgress = summarySweep.value
-    val summaryActive = originalDescription != null && !showOriginal && summaryProgress < 1.34f
-    val calorieProgress = calorieSweep.value
-    val calorieActive = originalDescription != null && calorieProgress < 1.34f
+    val hasReveal = originalDescription != null
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val summaryGlowColors = remember(primaryColor, tertiaryColor) {
+        listOf(Color.Transparent, primaryColor.copy(alpha = 0.20f), tertiaryColor.copy(alpha = 0.20f), Color.Transparent)
+    }
+    val summaryCoreColors = remember(primaryColor, tertiaryColor) {
+        listOf(Color.Transparent, primaryColor.copy(alpha = 0.88f), Color.White.copy(alpha = 0.30f), tertiaryColor.copy(alpha = 0.88f), Color.Transparent)
+    }
+    val calorieGlowColors = remember(secondaryColor, primaryColor) {
+        listOf(Color.Transparent, secondaryColor.copy(alpha = 0.20f), primaryColor.copy(alpha = 0.20f), Color.Transparent)
+    }
+    val calorieCoreColors = remember(secondaryColor, primaryColor) {
+        listOf(Color.Transparent, secondaryColor.copy(alpha = 0.88f), Color.White.copy(alpha = 0.30f), primaryColor.copy(alpha = 0.88f), Color.Transparent)
+    }
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -408,12 +422,10 @@ private fun NotesFoodRow(
                     text = description,
                     modifier = Modifier
                         .oneShotTextGradient(
-                            active = summaryActive,
-                            progress = summaryProgress,
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary,
-                            ),
+                            enabled = hasReveal && !showOriginal,
+                            progressProvider = { summarySweep.value },
+                            glowColors = summaryGlowColors,
+                            coreColors = summaryCoreColors,
                         )
                         .pointerInput(entry.id, description) {
                             detectTapGestures(
@@ -470,12 +482,10 @@ private fun NotesFoodRow(
                 // The calories are the way into details now that the words belong to the keyboard.
                 modifier = Modifier
                     .oneShotTextGradient(
-                        active = calorieActive,
-                        progress = calorieProgress,
-                        colors = listOf(
-                            MaterialTheme.colorScheme.secondary,
-                            MaterialTheme.colorScheme.primary,
-                        ),
+                        enabled = hasReveal,
+                        progressProvider = { calorieSweep.value },
+                        glowColors = calorieGlowColors,
+                        coreColors = calorieCoreColors,
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -543,23 +553,28 @@ private fun NotesFoodRow(
     }
 }
 
-/** A soft halo and brighter core, both clipped to the glyphs so no coloured bar hits the row. */
+/**
+ * A soft halo and brighter core, both clipped to the glyphs so no coloured bar hits the row.
+ * Reads [progressProvider] inside `drawWithContent` so the sweep runs purely in the draw phase
+ * without recomposing the row on every animation frame.
+ */
 private fun Modifier.oneShotTextGradient(
-    active: Boolean,
-    progress: Float,
-    colors: List<Color>,
+    enabled: Boolean,
+    progressProvider: () -> Float,
+    glowColors: List<Color>,
+    coreColors: List<Color>,
 ): Modifier {
-    if (!active) return this
+    if (!enabled) return this
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
+            val progress = progressProvider()
+            if (progress >= 1.34f) return@drawWithContent
             val center = size.width * progress
             val glowHalfBand = size.width * 0.48f
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent) +
-                        colors.map { it.copy(alpha = 0.20f) } +
-                        Color.Transparent,
+                    colors = glowColors,
                     startX = center - glowHalfBand,
                     endX = center + glowHalfBand,
                 ),
@@ -568,13 +583,7 @@ private fun Modifier.oneShotTextGradient(
             val coreHalfBand = size.width * 0.30f
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        colors.first().copy(alpha = 0.88f),
-                        Color.White.copy(alpha = 0.30f),
-                        colors.last().copy(alpha = 0.88f),
-                        Color.Transparent,
-                    ),
+                    colors = coreColors,
                     startX = center - coreHalfBand,
                     endX = center + coreHalfBand,
                 ),

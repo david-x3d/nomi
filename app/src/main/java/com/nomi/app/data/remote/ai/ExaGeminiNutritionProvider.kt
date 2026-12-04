@@ -21,6 +21,7 @@ import com.nomi.app.ai.validation.ServingNutritionNormalizer
 import com.nomi.app.ai.validation.SourceIntegrityVerifier
 import com.nomi.app.ai.validation.UserQuantityResolver
 import com.nomi.app.data.preferences.CalorieEstimateBias
+import com.nomi.app.data.remote.SharedHttpClientFactory
 import com.nomi.app.domain.calculator.CalorieBiasAdjuster
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -54,6 +55,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
 
 internal const val DEFAULT_GEMINI_NUTRITION_MODEL = "gemini-2.5-flash"
 
@@ -122,6 +124,28 @@ internal class ExaGeminiHttpClient(
     private val onUsageRecorded: ((AiUsageSample) -> Unit)? = null,
 ) : ExaNutritionSearchGateway, GeminiNutritionExtractionGateway, AutoCloseable {
 
+    companion object {
+        fun defaultJson(): Json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            explicitNulls = false
+            encodeDefaults = true
+        }
+
+        fun withSharedOkHttp(
+            okHttpClient: OkHttpClient,
+            onUsageRecorded: ((AiUsageSample) -> Unit)? = null,
+        ): ExaGeminiHttpClient {
+            val json = defaultJson()
+            return ExaGeminiHttpClient(
+                json = json,
+                httpClient = SharedHttpClientFactory.createKtorClient(okHttpClient, json),
+                onUsageRecorded = onUsageRecorded,
+            )
+        }
+    }
+
     override suspend fun search(
         query: String,
         credential: AiRuntimeCredential,
@@ -138,7 +162,9 @@ internal class ExaGeminiHttpClient(
                         query = query,
                         numResults = resultLimit,
                         contents = ExaContentsRequest(
-                            highlights = ExaHighlightsRequest(query = query),
+                            highlights = ExaHighlightsRequest(
+                                query = exaNutritionHighlightQuery(query),
+                            ),
                             text = ExaTextRequest().takeIf { includePageText },
                         ),
                     ),
@@ -337,6 +363,49 @@ internal class OpenRouterNutritionExtractor(
     }
 }
 
+/**
+ * Direct OpenAI half of Exa + OpenAI (e.g. `gpt-6-luna` + Exa).
+ *
+ * Uses strict JSON schema structured outputs with low default reasoning effort (when the user
+ * left Reasoning on Default) so GPT-6 Luna and other OpenAI models extract grounded nutrition
+ * tables rapidly and reliably without OpenRouter middleman hops.
+ */
+internal class OpenAiNutritionExtractor(
+    private val client: OpenAiCompatibleClient,
+) : GeminiNutritionExtractionGateway {
+    override suspend fun extract(
+        config: AiProviderConfig,
+        credential: AiRuntimeCredential,
+        systemPrompt: String,
+        userPrompt: String,
+    ): GeminiNutritionExtraction = retryingUnreadableAnswer {
+        val openAiConfig = config.copy(kind = AiProviderKind.OPEN_AI)
+        val content = try {
+            client.completeStructuredJson(
+                config = openAiConfig,
+                credential = credential,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                schemaName = "nomi_nutrition_extraction",
+                schema = GEMINI_NUTRITION_EXTRACTION_SCHEMA,
+                maxTokens = OPENROUTER_RESEARCH_MAX_TOKENS,
+                defaultReasoningEffort = "low",
+            )
+        } catch (failure: ResponseException) {
+            if (failure.response.status.value != 400) throw failure
+            // Graceful fallback for custom/older OpenAI models that reject strict json_schema.
+            client.completeJson(
+                config = openAiConfig,
+                credential = credential,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                defaultReasoningEffort = "low",
+            )
+        }
+        client.json.decodeFromString(extractJsonDocument(content))
+    }
+}
+
 internal const val OPENROUTER_RESEARCH_MODEL_REFUSED =
     "OpenRouter has no endpoint for this model that returns structured JSON within Nomi's " +
         "research price limit of \$1 input and \$5 output per million tokens. Check the model " +
@@ -414,6 +483,7 @@ internal class ExaGeminiNutritionProvider(
                     targetIndexes = failures.map(ItemFailure::index),
                     publishSources = false,
                     focusedRetry = true,
+                    priorFailures = failures.associateBy(ItemFailure::index),
                     startedAt = startedAt,
                 )
             } catch (cancelled: CancellationException) {
@@ -463,10 +533,19 @@ internal class ExaGeminiNutritionProvider(
         targetIndexes: List<Int>,
         publishSources: Boolean,
         focusedRetry: Boolean,
+        priorFailures: Map<Int, ItemFailure> = emptyMap(),
         startedAt: Long,
     ): ResearchPass {
         val passIntent = intent.copy(items = targetIndexes.map(intent.items::get))
-        val searchQueries = nutritionSearchQueries(passIntent)
+        val passFailureReasons = targetIndexes.mapIndexedNotNull { pos, origIndex ->
+            priorFailures[origIndex]?.let { pos to it }
+        }.toMap()
+        val searchQueries = nutritionSearchQueries(
+            intent = passIntent,
+            localeCountry = localeCountry,
+            retryReasons = passFailureReasons.mapValues { it.value.reason },
+        )
+        val includePageText = fullPageTextProvider()
         val searchQuery = searchQueries.joinToString(" || ")
         var searchLatency = 0L
         var extractionLatency = 0L
@@ -485,7 +564,7 @@ internal class ExaGeminiNutritionProvider(
                                 credential = credential,
                                 timeoutMillis = geminiConfig.effectiveTimeoutMillis(),
                                 resultLimit = exaResultsPerItemQuery(searchQueries.size),
-                                includePageText = fullPageTextProvider(),
+                                includePageText = includePageText,
                             )
                         }
                     }.awaitAll()
@@ -514,6 +593,7 @@ internal class ExaGeminiNutritionProvider(
                         documents = documents,
                         localeCountry = localeCountry,
                         focusedRetry = focusedRetry,
+                        priorFailureNotes = passFailureReasons.values.map(ItemFailure::describe),
                     ),
                 )
             }
@@ -655,36 +735,98 @@ private data class ItemFailure(
 private fun List<ItemResolution>.itemFailureDescriptions(): List<ExaGeminiItemFailure> =
     filterIsInstance<ItemFailure>().map(ItemFailure::toDebugFailure)
 
-internal fun nutritionSearchQuery(intent: ParsedFoodIntent): String =
-    buildString {
-        append("nutrition calories macros ")
-        append(intent.originalText.trim().replace(Regex("\\s+"), " "))
-        if (intent.items.any { it.needsWeightPerPieceResearch() }) {
-            append(" weight per piece bar Stück Riegel grams")
+internal fun exaNutritionHighlightQuery(searchQuery: String): String =
+    "$searchQuery | Nährwerte pro 100g kcal Energie Eiweiß Kohlenhydrate Fett Zucker Salz " +
+        "nutrition facts per 100g calories protein carbohydrates fat serving size weight grams"
+
+internal fun nutritionSearchQuery(
+    intent: ParsedFoodIntent,
+    localeCountry: String? = null,
+    retryReason: NutritionFailureReason? = null,
+): String {
+    val item = intent.items.singleOrNull()
+    return if (item != null) {
+        buildItemSearchQuery(item, localeCountry, retryReason, singleItemOriginal = intent.originalText)
+    } else {
+        buildString {
+            append("nutrition calories macros ")
+            append(intent.originalText.trim().replace(Regex("\\s+"), " "))
+            localeNutritionSuffix(localeCountry)?.let { append(' ').append(it) }
+            if (intent.items.any { it.needsWeightPerPieceResearch() } ||
+                retryReason == NutritionFailureReason.MISSING_PORTION_WEIGHT
+            ) {
+                append(" weight per piece bar Stück Riegel Gewicht Gramm")
+            }
         }
     }
+}
 
 /**
  * A combined restaurant-order query frequently returns adjacent menu items instead of evidence
  * for every requested product. Single foods retain the cheapest one-query path; multi-item meals
- * use focused searches in parallel and still share one Gemini extraction request.
+ * use focused searches in parallel and still share one extraction request.
  */
-internal fun nutritionSearchQueries(intent: ParsedFoodIntent): List<String> {
-    if (intent.items.size <= 1) return listOf(nutritionSearchQuery(intent))
-    return intent.items.map { item ->
-        buildString {
-            append("nutrition calories macros exact item ")
-            val name = item.name.trim()
-            item.brand?.trim()?.takeIf { brand ->
-                brand.isNotBlank() && !name.contains(brand, ignoreCase = true)
-            }?.let { append(it).append(' ') }
-            append(name)
-            item.quantity?.let { append(' ').append(it) }
-            item.unit?.trim()?.takeIf(String::isNotBlank)?.let { append(' ').append(it) }
-            item.preparation?.trim()?.takeIf(String::isNotBlank)?.let { append(' ').append(it) }
-            item.assumptions.take(3).forEach { append(' ').append(it.trim()) }
-        }
+internal fun nutritionSearchQueries(
+    intent: ParsedFoodIntent,
+    localeCountry: String? = null,
+    retryReasons: Map<Int, NutritionFailureReason> = emptyMap(),
+): List<String> {
+    if (intent.items.size <= 1) {
+        return listOf(nutritionSearchQuery(intent, localeCountry, retryReasons[0]))
     }
+    return intent.items.mapIndexed { index, item ->
+        buildItemSearchQuery(item, localeCountry, retryReasons[index], singleItemOriginal = null)
+    }
+}
+
+private fun buildItemSearchQuery(
+    item: ParsedFoodItem,
+    localeCountry: String?,
+    retryReason: NutritionFailureReason?,
+    singleItemOriginal: String?,
+): String = buildString {
+    val name = item.name.trim()
+    val brand = item.brand?.trim()?.takeIf { it.isNotBlank() && !name.contains(it, ignoreCase = true) }
+    val preparation = item.preparation?.trim()?.takeIf { it.isNotBlank() && !name.contains(it, ignoreCase = true) }
+
+    if (singleItemOriginal != null && retryReason == null) {
+        val cleanOrig = singleItemOriginal.trim().replace(Regex("\\s+"), " ")
+        append("nutrition calories macros ")
+        append(cleanOrig)
+        if (brand != null && !cleanOrig.contains(brand, ignoreCase = true)) {
+            append(' ').append(brand)
+        }
+        if (name.isNotBlank() && !cleanOrig.contains(name, ignoreCase = true)) {
+            append(' ').append(name)
+        }
+        if (preparation != null && !cleanOrig.contains(preparation, ignoreCase = true)) {
+            append(' ').append(preparation)
+        }
+    } else {
+        append(if (singleItemOriginal != null) "nutrition calories macros " else "nutrition calories macros exact item ")
+        if (brand != null) append(brand).append(' ')
+        append(name)
+        if (preparation != null) append(' ').append(preparation)
+    }
+    localeNutritionSuffix(localeCountry)?.let { append(' ').append(it) }
+    if (item.needsWeightPerPieceResearch() || retryReason == NutritionFailureReason.MISSING_PORTION_WEIGHT) {
+        append(" weight per piece bar Stück Riegel Gewicht pro Stück Gramm")
+    }
+    if (retryReason == NutritionFailureReason.INVALID_NUTRITION_BASIS ||
+        retryReason == NutritionFailureReason.UNSUPPORTED_NUTRITION_VALUES
+    ) {
+        append(" per 100g pro 100g Tabelle")
+    }
+}
+
+private fun localeNutritionSuffix(localeCountry: String?): String? = when (localeCountry?.trim()?.uppercase(Locale.ROOT)) {
+    "DE", "AT", "CH" -> "Nährwerte Kalorien pro 100g"
+    "FR" -> "valeurs nutritionnelles pour 100g"
+    "ES" -> "información nutricional por 100g"
+    "IT" -> "valori nutrizionali per 100g"
+    "NL" -> "voedingswaarden per 100g"
+    "TR" -> "besin değerleri 100g"
+    else -> null
 }
 
 internal fun exaResultsPerItemQuery(queryCount: Int): Int = if (queryCount <= 1) 4 else 3
@@ -724,6 +866,7 @@ internal fun geminiNutritionPrompt(
     json: Json = Json { encodeDefaults = true; explicitNulls = false },
     /** Set on the second attempt for items the first pass could not resolve. */
     focusedRetry: Boolean = false,
+    priorFailureNotes: List<String> = emptyList(),
 ): String = buildString {
     appendLine("Original user input (exact): ${intent.originalText}")
     appendLine("User locale country: ${localeCountry?.takeIf(String::isNotBlank) ?: "unknown"}")
@@ -737,30 +880,39 @@ internal fun geminiNutritionPrompt(
         appendLine("URL: ${document.url}")
         appendLine(document.content)
     }
-    appendLine()
-    appendLine("Return one item per parsed item, in the same order. Choose only sourceId/supportingSourceIds listed above.")
-    appendLine("Identify the exact brand, product, variant, restaurant item, and country. Prefer the current official manufacturer/restaurant source for the user's market, then official databases, then reliable nutrition databases. If sources conflict, select the official exact-market values and state the conflict in assumptions.")
-    appendLine("The calories and nutrients must reproduce the selected source's basis exactly (per 100 g/ml, per serving, or per item). Do not scale them to what the user ate. Nomi performs final serving arithmetic in Kotlin.")
-    appendLine("Set nutritionBasis to PER_100_G, PER_100_ML, or SOURCE_SERVING. Copy the exact nearby table heading/text that names that basis into sourceBasisText. sourceBasisText must occur verbatim in the selected Exa document; never copy the user's requested amount as the source basis. Only the explicitly unverified restaurant-size estimate may use null sourceBasisText.")
-    appendLine("For every item, return calorieExplanation as a concise user-facing sentence in the user's input language. Explain the main calorie drivers from the returned macros and portion: fat contributes 9 kcal/g, carbohydrates and protein 4 kcal/g. Mention a large portion when it materially raises the total. This is a result summary, not hidden chain-of-thought; do not invent ingredients or health claims.")
-    appendLine("Restaurant-size fallback: if the retrieved documents identify the requested item and size but do not expose enough numbers to convert that size to g/ml, return a best nutrition estimate for exactly the parsed logged quantity and unit instead of an error. In that case set sourceServingQuantity to the parsed quantity, sourceServingUnit to the parsed unit verbatim, sourceServingGramsEquivalent to the parsed gramsEquivalent (otherwise null), isEstimate=true, and explain the missing size bridge in assumptions. This exception applies only after live search and only to the unverified estimate; do not attach invented evidence.")
-    appendLine("Generic-food fallback: when the request names only a food itself, with no brand, package or barcode identity, a reputable generic nutrition source or food database is a valid selection and no exact manufacturer product is required. Select one coherent source instead of merging conflicting ones, and set sourceProductName to the food title that source prints. If no single retrieved page supports the whole reading, return that one source's values on their own basis - per-100 values as PER_100_G/PER_100_ML with sourceServingQuantity 100 and the matching sourceServingUnit, or a printed serving as SOURCE_SERVING with that serving's exact amount and unit - with isEstimate=true and the limitation named in assumptions. Keep the logged quantity and unit unchanged, and never bridge mass and volume without an explicit stated equivalence.")
-    appendLine("The user's quantity/unit are authoritative, including packs, slices, bottles, cans, cups and spoons. Prefer exact manufacturer data for ONE matching sourceUnit in sourceUnitWeightGrams/sourceUnitVolumeMl; Nomi multiplies it by the user's quantity. A pack is never a piece. resolvedVolumeMl is a total volume, never grams. Unknown weights stay null; use a matching SOURCE_SERVING basis or the existing clearly labelled estimation fallback, not a request for grams.")
-    appendLine("For a logged piece/item/bar/serving with no gramsEquivalent, extract the exact total grams for the logged count into loggedServingGramsEquivalent when the evidence states a unit weight (for example, evidence that one bar weighs 18.2 g means two logged bars total 36.4 g). Keep the logged quantity and unit unchanged. Never derive weight from nutrition values or guess it.")
-    appendLine("A counted logged unit cannot be scaled from a per-100 g/ml basis without that weight. When the logged unit is a count and no evidence states a unit weight, prefer a retrieved source whose own basis is per item/piece/serving and set nutritionBasis SOURCE_SERVING with that serving. For a request that names no brand, package or barcode, you may instead give a typical unit weight for the generic food in loggedServingGramsEquivalent; that reading is unverified, so set isEstimate=true and say so in assumptions. Never do this for a branded or packaged product.")
-    appendLine("When one printed serving is exactly one of the logged items - a restaurant portion that is one burger, sandwich or wrap, or a bar or pastry sold singly - that serving is the logged unit: set sourceServingQuantity 1 and sourceServingUnit to the logged unit verbatim (for example \"piece\"), keep the page's serving heading in sourceBasisText, and when the page prints the serving's weight, also set sourceServingGramsEquivalent to it and loggedServingGramsEquivalent to that weight times the logged count. Never do this when one serving holds several items, such as a 6-piece nugget portion.")
-    appendLine("Do not estimate when reliable values exist. Never invent a source, URL, source ID, product, or value. sourceProductName must be the exact product title printed by the selected source.")
-    appendLine("Return every schema property. Use null for unavailable nullable values and [] for unavailable list values.")
     if (focusedRetry) {
         appendLine()
-        appendLine("This is a second, narrowed attempt. A first pass over the whole meal could not resolve the item(s) above, so these documents were retrieved for them alone. Re-read them carefully: choose the single source that best supports this exact food, copy its basis text verbatim, and supply the missing weight bridge if the logged unit is a count. If nothing supports a verified reading, return the honest estimate the fallbacks above describe rather than an error.")
+        appendLine("This is a second, narrowed attempt. A first pass over the whole meal could not resolve the item(s) above, so these documents were retrieved for them alone.")
+        if (priorFailureNotes.isNotEmpty()) {
+            appendLine("First-pass validation diagnostics: ${priorFailureNotes.joinToString("; ")}")
+        }
+        appendLine("Re-read the documents carefully: select the single source that best supports this exact food, copy its basis heading verbatim into sourceBasisText, ensure energy is in kcal (never kJ), and supply the missing weight bridge if the logged unit is a count. If nothing supports a verified reading, return the honest estimate fallback rather than an error.")
     }
 }
 
-private const val GEMINI_NUTRITION_SYSTEM_PROMPT =
-    "You extract source-serving nutrition from Exa-retrieved evidence into strict JSON. " +
-        "You do not browse, rewrite queries, or invent citations. Preserve a verified source basis; " +
-        "only an explicitly marked restaurant-size fallback may use the exact logged serving basis."
+/**
+ * Static extraction instructions kept in the system message so OpenAI / GPT-6, OpenRouter, and
+ * Gemini automatically cache this prefix across every food lookup.
+ */
+internal val GEMINI_NUTRITION_SYSTEM_PROMPT: String = """
+    You extract source-serving nutrition from Exa-retrieved evidence into strict JSON.
+    You do not browse, rewrite queries, or invent citations. Preserve a verified source basis; only an explicitly marked restaurant-size fallback may use the exact logged serving basis.
+
+    Return one item per parsed item, in the same order. Choose only sourceId/supportingSourceIds listed in the user message.
+    Identify the exact brand, product, variant, restaurant item, and country. Prefer the current official manufacturer/restaurant source for the user's market, then official databases, then reliable nutrition databases. If sources conflict, select the official exact-market values and state the conflict in assumptions.
+    The calories and nutrients must reproduce the selected source's basis exactly (per 100 g/ml, per serving, or per item). Do not scale them to what the user ate. Nomi performs final serving arithmetic in Kotlin.
+    CRITICAL ENERGY RULE: Report `calories` strictly in KILOCALORIES (kcal), NEVER kilojoules (kJ). European tables often print "2252 kJ / 539 kcal" — report 539, never 2252. Sanity-check that protein*4 + carbohydrate*4 + fat*9 roughly agrees with `calories`.
+    Set nutritionBasis to PER_100_G, PER_100_ML, or SOURCE_SERVING. Copy the exact nearby table heading/text that names that basis into sourceBasisText. sourceBasisText must occur verbatim in the selected Exa document; never copy the user's requested amount as the source basis. Only the explicitly unverified restaurant-size estimate may use null sourceBasisText.
+    For every item, return calorieExplanation as a concise user-facing sentence in the user's input language. Explain the main calorie drivers from the returned macros and portion: fat contributes 9 kcal/g, carbohydrates and protein 4 kcal/g. Mention a large portion when it materially raises the total. This is a result summary, not hidden chain-of-thought; do not invent ingredients or health claims.
+    Restaurant-size fallback: if the retrieved documents identify the requested item and size but do not expose enough numbers to convert that size to g/ml, return a best nutrition estimate for exactly the parsed logged quantity and unit instead of an error. In that case set sourceServingQuantity to the parsed quantity, sourceServingUnit to the parsed unit verbatim, sourceServingGramsEquivalent to the parsed gramsEquivalent (otherwise null), isEstimate=true, and explain the missing size bridge in assumptions. This exception applies only after live search and only to the unverified estimate; do not attach invented evidence.
+    Generic-food fallback: when the request names only a food itself, with no brand, package or barcode identity, a reputable generic nutrition source or food database is a valid selection and no exact manufacturer product is required. Select one coherent source instead of merging conflicting ones, and set sourceProductName to the food title that source prints. If no single retrieved page supports the whole reading, return that one source's values on their own basis - per-100 values as PER_100_G/PER_100_ML with sourceServingQuantity 100 and the matching sourceServingUnit, or a printed serving as SOURCE_SERVING with that serving's exact amount and unit - with isEstimate=true and the limitation named in assumptions. Keep the logged quantity and unit unchanged, and never bridge mass and volume without an explicit stated equivalence.
+    The user's quantity/unit are authoritative, including packs, slices, bottles, cans, cups and spoons. Prefer exact manufacturer data for ONE matching sourceUnit in sourceUnitWeightGrams/sourceUnitVolumeMl; Nomi multiplies it by the user's quantity. A pack is never a piece. resolvedVolumeMl is a total volume, never grams. Unknown weights stay null; use a matching SOURCE_SERVING basis or the existing clearly labelled estimation fallback, not a request for grams.
+    For a logged piece/item/bar/serving with no gramsEquivalent, extract the exact total grams for the logged count into loggedServingGramsEquivalent when the evidence states a unit weight (for example, evidence that one bar weighs 18.2 g means two logged bars total 36.4 g). Keep the logged quantity and unit unchanged. Never derive weight from nutrition values or guess it.
+    A counted logged unit cannot be scaled from a per-100 g/ml basis without that weight. When the logged unit is a count and no evidence states a unit weight, prefer a retrieved source whose own basis is per item/piece/serving and set nutritionBasis SOURCE_SERVING with that serving. For a request that names no brand, package or barcode, you may instead give a typical unit weight for the generic food in loggedServingGramsEquivalent; that reading is unverified, so set isEstimate=true and say so in assumptions. Never do this for a branded or packaged product.
+    When one printed serving is exactly one of the logged items - a restaurant portion that is one burger, sandwich or wrap, or a bar or pastry sold singly - that serving is the logged unit: set sourceServingQuantity 1 and sourceServingUnit to the logged unit verbatim (for example "piece"), keep the page's serving heading in sourceBasisText, and when the page prints the serving's weight, also set sourceServingGramsEquivalent to it and loggedServingGramsEquivalent to that weight times the logged count. Never do this when one serving holds several items, such as a 6-piece nugget portion.
+    Do not estimate when reliable values exist. Never invent a source, URL, source ID, product, or value. sourceProductName must be the exact product title printed by the selected source.
+    Return every schema property. Use null for unavailable nullable values and [] for unavailable list values.
+""".trimIndent()
 
 @Serializable
 internal data class GeminiNutritionExtraction(
@@ -884,8 +1036,11 @@ internal data class ExaGeminiItemFailure(
     val detail: String,
 )
 
-private fun AiProviderKind.researchProviderId(): String =
-    if (this == AiProviderKind.EXA_OPEN_ROUTER) "exa-openrouter" else "exa-gemini"
+private fun AiProviderKind.researchProviderId(): String = when (this) {
+    AiProviderKind.EXA_OPEN_ROUTER -> "exa-openrouter"
+    AiProviderKind.EXA_OPEN_AI -> "exa-openai"
+    else -> "exa-gemini"
+}
 
 private fun debugTrace(
     provider: String,
@@ -1026,7 +1181,7 @@ internal fun geminiThinkingConfig(
     effort: AiReasoningEffort = AiReasoningEffort.DEFAULT,
 ): GeminiThinkingConfig? {
     val id = model.trim().lowercase(Locale.ROOT)
-    val takesLevel = id.startsWith("gemini-3")
+    val takesLevel = id.startsWith("gemini-3") || id.startsWith("gemini-4")
     return when (effort) {
         AiReasoningEffort.DEFAULT -> when {
             takesLevel -> GeminiThinkingConfig(thinkingLevel = "LOW")

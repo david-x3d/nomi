@@ -3,22 +3,48 @@ package com.nomi.app.ui.app
 import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.ParsedFoodIntent
+import com.nomi.app.ai.model.ParsedFoodItem
+import com.nomi.app.ai.model.QuantityUnits
+import com.nomi.app.ai.model.ResearchNutritionBasis
 import com.nomi.app.ai.parsing.FoodNameCorrection
 import com.nomi.app.ai.validation.ServingNutritionNormalizer
 import com.nomi.app.ai.validation.UserQuantityResolver
 import com.nomi.app.data.local.entity.FoodEntity
 import com.nomi.app.data.local.entity.FoodLogEntity
+import com.nomi.app.data.local.entity.FoodServingEntity
 import com.nomi.app.data.local.entity.NutritionValues
 import com.nomi.app.data.repository.NomiRepository
+import com.nomi.app.domain.usecase.FoodAnalysisCacheKey
 import com.nomi.app.domain.usecase.acceptsVerifiedUpgradeFrom
 import com.nomi.app.domain.usecase.isTrustedForNutritionReuse
 import java.util.Locale
+
+internal data class PartialCatalogResolution(
+    val reconciledIntent: ParsedFoodIntent,
+    val resolvedByIndex: Map<Int, AnalyzedFoodItem>,
+    val unresolvedIndexes: List<Int>,
+) {
+    val isComplete: Boolean
+        get() = reconciledIntent.items.isNotEmpty() && unresolvedIndexes.isEmpty()
+
+    fun toCompleteAnalysisOrNull(): FoodAnalysis? =
+        if (isComplete) {
+            FoodAnalysis(
+                items = reconciledIntent.items.indices.map { resolvedByIndex.getValue(it) },
+                overallConfidence = 1.0,
+            )
+        } else {
+            null
+        }
+}
 
 /**
  * The foods Nomi already knows on this phone, used to answer a lookup without a provider.
  *
  * [recentFoods] is the list the library screen is already observing; it is consulted first so a
  * food eaten every week is matched in memory, and the database is only asked for the rest.
+ * Supports per-item partial resolution (resolving known foods locally while researching only
+ * unknown ones), verified per-piece/serving weights, and verified per-100 ml liquids.
  */
 internal class LocalFoodCatalog(
     private val repository: NomiRepository,
@@ -43,37 +69,87 @@ internal class LocalFoodCatalog(
         )
     }
 
-    /** Reuses an exact local catalog match before paying for another provider request. */
-    suspend fun cachedAnalysis(intent: ParsedFoodIntent): FoodAnalysis? {
-        val reconciled = UserQuantityResolver.reconcileIntent(intent, Locale.getDefault().country)
-        if (reconciled.items.isEmpty()) return null
+    /** Reuses exact local catalog matches when every item in the meal is already known. */
+    suspend fun cachedAnalysis(intent: ParsedFoodIntent): FoodAnalysis? =
+        resolvePartial(intent).toCompleteAnalysisOrNull()
 
-        val analyzed = mutableListOf<AnalyzedFoodItem>()
-        for (requested in reconciled.items) {
-            val quantity = requested.quantity ?: return null
-            val unit = requested.unit?.takeIf(String::isNotBlank) ?: return null
-            val normalizedName = requested.name.trim()
-                .lowercase(Locale.ROOT)
-                .replace(LOCAL_CATALOG_WHITESPACE, " ")
-            val normalizedBrand = requested.brand?.trim()?.lowercase(Locale.ROOT)
-            val food = recentFoods().firstOrNull {
-                it.normalizedName == normalizedName &&
-                    it.brand?.trim()?.lowercase(Locale.ROOT) == normalizedBrand
-            } ?: repository.foodByIdentity(normalizedName, normalizedBrand) ?: return null
-            if (!food.isTrustedForNutritionReuse()) return null
-            val scaled = runCatching {
-                ServingNutritionNormalizer.normalizeSourceServingTo(
-                    sourceServingItem = food.toAnalyzedItem("Nomi local food cache"),
-                    loggedQuantity = quantity,
-                    loggedUnit = unit,
-                    loggedGramsEquivalent = requested.gramsEquivalent,
-                    loggedResolvedVolumeMl = requested.resolvedVolumeMl,
-                ).copy(quantityResolution = requested.quantityResolution)
-            }.getOrNull() ?: return null
-            analyzed += scaled
+    /**
+     * Resolves every known item from local trusted caches (mass catalog, verified serving weights,
+     * and per-100 ml liquid cache) while returning only truly unknown item indices for AI research.
+     */
+    suspend fun resolvePartial(intent: ParsedFoodIntent): PartialCatalogResolution {
+        val reconciled = UserQuantityResolver.reconcileIntent(intent, Locale.getDefault().country)
+        if (reconciled.items.isEmpty()) {
+            return PartialCatalogResolution(reconciled, emptyMap(), emptyList())
         }
-        return FoodAnalysis(items = analyzed, overallConfidence = 1.0)
+        val resolved = linkedMapOf<Int, AnalyzedFoodItem>()
+        val unresolved = mutableListOf<Int>()
+        reconciled.items.forEachIndexed { index, requested ->
+            val hit = resolveItemOrNull(requested)
+            if (hit != null) {
+                resolved[index] = hit
+            } else {
+                unresolved += index
+            }
+        }
+        return PartialCatalogResolution(reconciled, resolved, unresolved)
     }
+
+    private suspend fun resolveItemOrNull(requested: ParsedFoodItem): AnalyzedFoodItem? {
+        val quantity = requested.quantity ?: return null
+        val unit = requested.unit?.takeIf(String::isNotBlank) ?: return null
+        val normalizedName = requested.name.trim()
+            .lowercase(Locale.ROOT)
+            .replace(LOCAL_CATALOG_WHITESPACE, " ")
+        val normalizedBrand = requested.brand?.trim()?.lowercase(Locale.ROOT)
+        val normalizedUnit = QuantityUnits.normalize(unit)
+
+        // 1) Volume-based requests (ml, cl, dl, l, tbsp, tsp) check the verified per-100ml cache first.
+        if (normalizedUnit in VOLUME_CACHE_UNITS || requested.resolvedVolumeMl != null) {
+            val liquidKey = liquidCacheKey(normalizedName, normalizedBrand)
+            val cachedLiquid = repository.cachedFoodResearch(liquidKey)?.items?.singleOrNull()
+            if (cachedLiquid != null && !cachedLiquid.isEstimate) {
+                val scaledLiquid = runCatching {
+                    ServingNutritionNormalizer.normalizeSourceServingTo(
+                        sourceServingItem = cachedLiquid.copy(
+                            sourceName = cachedLiquid.sourceName ?: "Nomi local food cache",
+                        ),
+                        loggedQuantity = quantity,
+                        loggedUnit = unit,
+                        loggedGramsEquivalent = requested.gramsEquivalent,
+                        loggedResolvedVolumeMl = requested.resolvedVolumeMl,
+                    ).copy(quantityResolution = requested.quantityResolution)
+                }.getOrNull()
+                if (scaledLiquid != null) return scaledLiquid
+            }
+        }
+
+        // 2) Mass & counted-serving requests check the local trusted food catalog.
+        val food = recentFoods().firstOrNull {
+            it.normalizedName == normalizedName &&
+                it.brand?.trim()?.lowercase(Locale.ROOT) == normalizedBrand
+        } ?: repository.foodByIdentity(normalizedName, normalizedBrand) ?: return null
+        if (!food.isTrustedForNutritionReuse()) return null
+
+        var gramsEquivalent = requested.gramsEquivalent
+        if (gramsEquivalent == null && QuantityUnits.isCount(unit)) {
+            val serving = repository.servingForUnit(food.id, normalizedUnit)
+            if (serving != null && serving.amount > 0.0 && serving.grams > 0.0) {
+                gramsEquivalent = (serving.grams / serving.amount) * quantity
+            }
+        }
+
+        return runCatching {
+            ServingNutritionNormalizer.normalizeSourceServingTo(
+                sourceServingItem = food.toAnalyzedItem("Nomi local food cache"),
+                loggedQuantity = quantity,
+                loggedUnit = unit,
+                loggedGramsEquivalent = gramsEquivalent,
+                loggedResolvedVolumeMl = requested.resolvedVolumeMl,
+            ).copy(quantityResolution = requested.quantityResolution)
+        }.getOrNull()
+    }
+
     /** Files a manual entry so the same food can be picked from the library next time. */
     suspend fun cache(log: FoodLogEntity): Long? = cache(
         AnalyzedFoodItem(
@@ -99,14 +175,50 @@ internal class LocalFoodCatalog(
     )
 
     /**
-     * Adds [item] to the catalogue as per-100 g values, or upgrades the row it matches, and returns
-     * that row's id. Null when the item has no weight to derive a per-100 basis from.
+     * Adds [item] to the catalogue as per-100 g values (plus any verified piece/serving weight),
+     * or caches a verified per-100 ml liquid for fast reuse across arbitrary ml amounts.
      */
     suspend fun cache(item: AnalyzedFoodItem, barcode: String? = null): Long? {
-        val grams = item.gramsEquivalent ?: item.quantity.takeIf { item.unit.equals("g", true) } ?: return null
-        if (!grams.isFinite() || grams <= 0.0) return null
         val normalized = item.name.trim().lowercase(Locale.ROOT).replace(LOCAL_CATALOG_WHITESPACE, " ")
         val normalizedBrand = item.brand?.trim()?.lowercase(Locale.ROOT)
+
+        // Cache verified per-100ml liquids even when they have no gram equivalent.
+        val volumeMl = item.resolvedVolumeMl ?: item.quantity.takeIf { item.unit.equals("ml", true) }
+        if (!item.isEstimate && !item.sourceUrl.isNullOrBlank() &&
+            volumeMl != null && volumeMl.isFinite() && volumeMl > 0.0
+        ) {
+            val per100Factor = 100.0 / volumeMl
+            val per100Liquid = item.copy(
+                quantity = 100.0,
+                unit = "ml",
+                gramsEquivalent = null,
+                resolvedVolumeMl = 100.0,
+                calories = item.calories * per100Factor,
+                proteinGrams = item.proteinGrams * per100Factor,
+                carbohydrateGrams = item.carbohydrateGrams * per100Factor,
+                fatGrams = item.fatGrams * per100Factor,
+                fiberGrams = item.fiberGrams?.times(per100Factor),
+                sugarGrams = item.sugarGrams?.times(per100Factor),
+                saturatedFatGrams = item.saturatedFatGrams?.times(per100Factor),
+                sodiumMilligrams = item.sodiumMilligrams?.times(per100Factor),
+                sourceServingQuantity = 100.0,
+                sourceServingUnit = "ml",
+                sourceServingGramsEquivalent = null,
+                nutritionBasis = ResearchNutritionBasis.PER_100_ML,
+                servingValidation = null,
+                requiresServingValidation = false,
+                quantityResolution = null,
+            )
+            runCatching {
+                repository.cacheFoodResearch(
+                    key = liquidCacheKey(normalized, normalizedBrand),
+                    analysis = FoodAnalysis(items = listOf(per100Liquid), overallConfidence = item.confidence),
+                )
+            }
+        }
+
+        val grams = item.gramsEquivalent ?: item.quantity.takeIf { item.unit.equals("g", true) } ?: return null
+        if (!grams.isFinite() || grams <= 0.0) return null
         val existing = barcode?.let { repository.foodByBarcode(it) }
             ?: recentFoods().firstOrNull {
                 it.normalizedName == normalized &&
@@ -125,7 +237,7 @@ internal class LocalFoodCatalog(
             saturatedFatGrams = item.saturatedFatGrams?.times(factor),
             sodiumMilligrams = item.sodiumMilligrams?.times(factor),
         )
-        if (existing != null) {
+        val foodId = if (existing != null) {
             if (existing.acceptsVerifiedUpgradeFrom(item.isEstimate)) {
                 repository.updateFood(
                     existing.copy(
@@ -140,23 +252,61 @@ internal class LocalFoodCatalog(
                     ),
                 )
             }
-            return existing.id
+            existing.id
+        } else {
+            repository.addFood(
+                FoodEntity(
+                    canonicalName = item.name.trim().take(300),
+                    normalizedName = normalized.take(300),
+                    brand = item.brand?.trim()?.take(200),
+                    barcode = barcode,
+                    nutritionPer100g = nutritionPer100,
+                    isUserCreated = item.sourceName == MANUAL_SOURCE_NAME,
+                    isEstimated = item.isEstimate,
+                    lastVerifiedAtEpochMillis = now.takeUnless { item.isEstimate },
+                    createdAtEpochMillis = now,
+                    updatedAtEpochMillis = now,
+                ),
+            )
         }
-        return repository.addFood(
-            FoodEntity(
-                canonicalName = item.name.trim().take(300),
-                normalizedName = normalized.take(300),
-                brand = item.brand?.trim()?.take(200),
-                barcode = barcode,
-                nutritionPer100g = nutritionPer100,
-                isUserCreated = item.sourceName == MANUAL_SOURCE_NAME,
-                isEstimated = item.isEstimate,
-                lastVerifiedAtEpochMillis = now.takeUnless { item.isEstimate },
-                createdAtEpochMillis = now,
-                updatedAtEpochMillis = now,
-            ),
-        )
+
+        // Record verified per-count serving weight (e.g., 1 piece = 18.2 g) so future counted logs
+        // of this exact food resolve locally with zero network requests.
+        if (!item.isEstimate && QuantityUnits.isCount(item.unit) && item.quantity > 0.0) {
+            val normalizedUnit = QuantityUnits.normalize(item.unit)
+            val gramsPerUnit = grams / item.quantity
+            if (gramsPerUnit.isFinite() && gramsPerUnit > 0.0) {
+                runCatching {
+                    val existingServing = repository.servingForUnit(foodId, normalizedUnit)
+                    if (existingServing == null) {
+                        repository.addServing(
+                            FoodServingEntity(
+                                foodId = foodId,
+                                name = "1 $normalizedUnit",
+                                normalizedName = normalizedUnit,
+                                amount = 1.0,
+                                unit = normalizedUnit,
+                                grams = gramsPerUnit,
+                                isDefault = false,
+                                createdAtEpochMillis = now,
+                                updatedAtEpochMillis = now,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        return foodId
     }
+
+    private fun liquidCacheKey(normalizedName: String, normalizedBrand: String?): FoodAnalysisCacheKey =
+        FoodAnalysisCacheKey.create(
+            input = "liquid:v1|$normalizedName|${normalizedBrand.orEmpty()}",
+            localeCountry = Locale.getDefault().country,
+            interpretationProviderIdentity = "local-liquid",
+            researchProviderIdentity = "local-liquid",
+        )
 }
 
 private val LOCAL_CATALOG_WHITESPACE = Regex("\\s+")
+private val VOLUME_CACHE_UNITS = setOf("ml", "cl", "dl", "l", "tbsp", "tsp", "fl oz")

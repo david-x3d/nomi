@@ -48,6 +48,7 @@ import com.nomi.app.di.AppContainer
 import com.nomi.app.integration.health.NomiHealthFeatures
 import com.nomi.app.integration.nfc.NomiShareReader
 import com.nomi.app.ui.capture.BarcodeAmountSheet
+import com.nomi.app.integration.camera.MealImagePreprocessor
 import com.nomi.app.ui.capture.PhotoCaptureSubject
 import com.nomi.app.ui.feedback.rememberNomiHaptics
 import com.nomi.app.ui.library.LibraryItemKind
@@ -252,7 +253,7 @@ private fun NomiMain(
         showTodayRequest++
         when (content) {
             is SharedContent.Text -> viewModel.beginLogging(AddFoodMethod.TYPE, content.text)
-            is SharedContent.Image -> images.load(content.uri) { prepared ->
+            is SharedContent.Image -> images.load(content.uri, MealImagePreprocessor.Profile.MEAL_PHOTO) { prepared ->
                 viewModel.analyzePhoto(prepared.bytes, prepared.mediaType)
             }
         }
@@ -323,7 +324,12 @@ private fun NomiMain(
                     },
                     onLoggingTextChanged = viewModel::updateLoggingText,
                     onInlinePhotoSelected = { uri, _, subject ->
-                        images.load(uri) { prepared ->
+                        val profile = if (subject == PhotoCaptureSubject.MEAL) {
+                            MealImagePreprocessor.Profile.MEAL_PHOTO
+                        } else {
+                            MealImagePreprocessor.Profile.TEXT_DOCUMENT
+                        }
+                        images.load(uri, profile) { prepared ->
                             when (subject) {
                                 PhotoCaptureSubject.MEAL ->
                                     viewModel.analyzePhoto(prepared.bytes, prepared.mediaType)

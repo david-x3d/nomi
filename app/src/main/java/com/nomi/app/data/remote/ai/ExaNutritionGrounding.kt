@@ -280,6 +280,7 @@ private fun requireNutritionEvidence(
         )
     }
     val values = document.evidenceValues()
+    requireNotKilojoulesAsKcal(item, parsed)
     item.loggedServingGramsEquivalent?.let { loggedGrams ->
         if (!values.supportsLoggedWeight(loggedGrams, parsed)) {
             throw NutritionResearchException(
@@ -329,12 +330,66 @@ private fun requireNutritionEvidence(
     }
 }
 
-private fun ExaNutritionDocument.evidenceValues(): List<EvidenceValue> =
-    NUTRITION_VALUE.findAll(title + "\n" + content).mapNotNull { match ->
-        match.groupValues[1].replace(',', '.').toDoubleOrNull()?.let { value ->
-            EvidenceValue(value, match.groupValues[2].lowercase(Locale.ROOT))
+/**
+ * Rejects readings where the model accidentally placed a kJ energy value into `calories`
+ * (e.g. reading `2252 kJ / 539 kcal` as `2252 kcal`). Alcoholic drinks are excluded because
+ * ethanol adds ~7 kcal/g outside protein/carbs/fat.
+ */
+private fun requireNotKilojoulesAsKcal(item: GeminiNutritionItem, parsed: ParsedFoodItem) {
+    val macroKcal = item.proteinGrams * 4.0 + item.carbohydrateGrams * 4.0 + item.fatGrams * 9.0
+    if (macroKcal < 15.0 || item.calories < 120.0) return
+    val ratio = item.calories / macroKcal
+    if (ratio !in 3.5..4.8) return
+    val identity = listOfNotNull(parsed.name, item.name, item.sourceProductName)
+        .joinToString(" ")
+        .foldForEntityMatch()
+    if (ALCOHOL_HINTS.containsMatchIn(identity)) return
+    throw NutritionResearchException(
+        reason = NutritionFailureReason.UNSUPPORTED_NUTRITION_VALUES,
+        itemName = parsed.name,
+        detail = "Reported calories (${item.calories}) appear to be in kilojoules (kJ) rather than kcal (macros imply ~${macroKcal.toInt()} kcal)",
+    )
+}
+
+private fun ExaNutritionDocument.evidenceValues(): List<EvidenceValue> {
+    val corpus = title + "\n" + content
+    val results = mutableListOf<EvidenceValue>()
+    NUTRITION_VALUE.findAll(corpus).forEach { match ->
+        val unit = match.groupValues[2].lowercase(Locale.ROOT)
+        parseEvidenceNumber(match.groupValues[1], unit)?.let { value ->
+            results += EvidenceValue(value, unit)
+            if (unit == "kj" && value > 0.0) {
+                results += EvidenceValue(value / 4.184, "kcal")
+            }
         }
-    }.toList()
+    }
+    // Many HTML/Markdown nutrition tables put the unit in the column/row header rather than next
+    // to each cell (e.g. `Calories: 539`, `Energy (kcal) | 539`, `Eiweiß (g) | 6,3`).
+    CALORIE_LABEL_VALUE.findAll(corpus).forEach { match ->
+        parseEvidenceNumber(match.groupValues[1], "kcal")?.let { value ->
+            results += EvidenceValue(value, "kcal")
+        }
+    }
+    MACRO_LABEL_VALUE.findAll(corpus).forEach { match ->
+        parseEvidenceNumber(match.groupValues[1], "g")?.let { value ->
+            results += EvidenceValue(value, "g")
+        }
+    }
+    return results
+}
+
+private fun parseEvidenceNumber(raw: String, unit: String): Double? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    // Distinguish thousand separators (`1,200 kcal`, `2.252 kJ`, `1,500 mg`) from decimals (`0,125 g`).
+    val allowThousands = unit in setOf("kcal", "kj", "mg")
+    val normalized = when {
+        allowThousands && THOUSAND_GROUPED_NUMBER.matches(trimmed) ->
+            trimmed.replace(",", "").replace(".", "")
+        else -> trimmed.replace(',', '.')
+    }
+    return normalized.toDoubleOrNull()?.takeIf(Double::isFinite)
+}
 
 /** Whether the page prints the logged count's total weight, or what one of them weighs. */
 private fun List<EvidenceValue>.supportsLoggedWeight(grams: Double, parsed: ParsedFoodItem): Boolean {
@@ -566,7 +621,7 @@ private fun GeminiNutritionItem.basisTextAgreesWithDeclaredBasis(): Boolean {
 }
 
 private fun GeminiNutritionItem.declaresHundredUnitServing(): Boolean {
-    val unit = sourceServingUnit?.trim()?.lowercase(Locale.ROOT) ?: return false
+    val unit = sourceServingUnit.trim().lowercase(Locale.ROOT)
     return sourceServingQuantity == 100.0 && unit in setOf("g", "gram", "grams", "ml")
 }
 
@@ -620,7 +675,7 @@ private fun requireEntityEvidence(
             itemName = parsed.name,
             detail = "Gemini did not identify the product printed by the selected source",
         )
-    val normalizedCorpus = corpus.lowercase(Locale.ROOT)
+    val normalizedCorpus = corpus.foldForEntityMatch()
     val productTokens = entityTokens(claimedProduct)
     if (productTokens.isEmpty()) {
         throw NutritionResearchException(
@@ -654,21 +709,6 @@ private fun requireEntityEvidence(
     }
 }
 
-/**
- * Whether a page is about the food that was actually requested.
- *
- * Part of a food name identifies it and the rest describes it. "Chicken breast, grilled" and
- * "cooked rice" are the same foods as "chicken breast" and "rice", and a nutrition page is under
- * no obligation to repeat the preparation word. Which part is the head depends on the language -
- * German puts it first and English last, and it is not reliably the longest word either - so the
- * rule is a plain majority: at least half of the request's words have to appear.
- *
- * That is deliberately weaker than the two-token rule it replaces, which rejected ordinary
- * requests outright. It is not the only thing binding a reading to its evidence: on the verified
- * path the document must also print the claimed product title and the exact calorie and macro
- * figures, and a request that names a brand must match that brand too. This check only has to
- * establish that research answered the question that was asked.
- */
 private fun String.describesRequestedFood(parsed: ParsedFoodItem): Boolean {
     val tokens = entityTokens(parsed.name)
     if (tokens.isEmpty()) return true
@@ -676,11 +716,23 @@ private fun String.describesRequestedFood(parsed: ParsedFoodItem): Boolean {
 }
 
 private fun entityTokens(value: String): List<String> = ENTITY_TOKEN
-    .findAll(value.lowercase(Locale.ROOT))
+    .findAll(value.foldForEntityMatch())
     .map(MatchResult::value)
     .filterNot(ENTITY_STOP_WORDS::contains)
     .distinct()
     .toList()
+
+/**
+ * Folds accents and German umlaut spellings (`ä`/`ae` -> `a`, `ö`/`oe` -> `o`, `ü`/`ue` -> `u`,
+ * `ß` -> `ss`) so "Haehnchenbrust" or "Kaese" matches "Hähnchenbrust" or "Käse" on German pages.
+ */
+private fun String.foldForEntityMatch(): String = java.text.Normalizer
+    .normalize(lowercase(Locale.ROOT), java.text.Normalizer.Form.NFKD)
+    .replace(Regex("\\p{M}+"), "")
+    .replace("ß", "ss")
+    .replace("ae", "a")
+    .replace("oe", "o")
+    .replace("ue", "u")
 
 /**
  * Decides whether an ungrounded reading may still be offered as a generic-food estimate.
@@ -749,11 +801,11 @@ private fun ExaNutritionDocument.isOfficialBrandDocument(brand: String?): Boolea
 private fun ExaNutritionDocument.containsNutritionTable(): Boolean {
     val corpus = title + "\n" + content
     return NUTRITION_WORDS.containsMatchIn(corpus) &&
-        NUTRITION_VALUE.findAll(corpus).take(2).count() >= 2
+        evidenceValues().size >= 2
 }
 
 private fun ExaNutritionDocument.supportsRequestedIdentity(parsed: ParsedFoodItem): Boolean {
-    val corpus = (title + "\n" + content).lowercase(Locale.ROOT)
+    val corpus = (title + "\n" + content).foldForEntityMatch()
     if (!corpus.describesRequestedFood(parsed)) return false
     val brandTokens = entityTokens(parsed.brand.orEmpty())
     return brandTokens.isEmpty() || brandTokens.any(corpus::contains)
@@ -777,8 +829,10 @@ private val BRAND_DOMAIN_STOP_WORDS = setOf(
 
 private val ENTITY_TOKEN = Regex("[\\p{L}\\p{N}]{2,}")
 private val ENTITY_STOP_WORDS = setOf(
-    "and", "the", "with", "from", "official", "nutrition", "nutritional",
-    "n?hrwerte", "naehrwerte", "original", "product", "produkt",
+    "and", "the", "with", "from", "for", "official", "nutrition", "nutritional",
+    "nahrwerte", "naehrwerte", "kalorien", "calories", "original", "product", "produkt",
+    "mit", "und", "von", "der", "die", "das", "den", "dem", "im", "in", "am", "an", "zu",
+    "fur", "pro", "per", "je", "con", "de", "la", "le", "les", "et", "au", "aux", "del",
 )
 private data class EvidenceValue(val value: Double, val unit: String)
 
@@ -789,5 +843,15 @@ private fun List<EvidenceValue>.matches(expected: Double, unit: String): Boolean
 private val NUTRITION_WORDS = Regex(
     "(?i)nutrition|nutrient|n.hrwert|naehrwert|kcal|calories|kalorien|protein|eiwei|carbohydrate|kohlenhydrat|fat|fett",
 )
-private val NUTRITION_VALUE = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s*(kcal|ml|g|mg)\\b")
+private val NUTRITION_VALUE = Regex("(?i)(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)\\s*(kcal|kj|ml|g|mg)\\b")
+private val THOUSAND_GROUPED_NUMBER = Regex("^[1-9]\\d{0,2}(?:([.,])\\d{3})+$")
+private val CALORIE_LABEL_VALUE = Regex(
+    "(?iu)(?:calories|kalorien|energy\\s*\\(kcal\\)|brennwert\\s*\\(kcal\\)|energie\\s*\\(kcal\\)|kcal)\\s*[:|\\-\\s]{1,6}(\\d{1,3}(?:[.,]\\d{3})+|\\d+(?:[.,]\\d+)?)(?!\\s*kj)",
+)
+private val MACRO_LABEL_VALUE = Regex(
+    "(?iu)(?:protein|eiwei[ßs]{1,2}|total\\s+fat|fat|fett|carbohydrates?|total\\s+carb(?:ohydrate)?s?|kohlenhydrate?|fiber|fibre|ballaststoffe?|sugars?|zucker|saturated\\s+fat|ges[äa]ttigte(?:\\s+fetts[äa]uren)?)\\s*(?:\\(g\\))?\\s*[:|\\-\\s]{1,6}(\\d+(?:[.,]\\d+)?)",
+)
+private val ALCOHOL_HINTS = Regex(
+    "(?i)\\b(?:beer|bier|pils|weizen|lager|ipa|ale|wine|wein|rotwein|weisswein|prosecco|sekt|champagne|vodka|wodka|gin|rum|whiskey|whisky|tequila|schnaps|likor|liqueur|cocktail|spritz|aperol|cidre|cider|radler)\\b",
+)
 private val ZERO_CALORIE_EVIDENCE = Regex("(?i)0(?:[.,]0+)?\\s*kcal|zero[- ]calorie|kalorienfrei")

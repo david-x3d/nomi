@@ -795,6 +795,8 @@ object ServingNutritionNormalizer {
                 Dimension.Volume to 1.0
             "cl", "centiliter", "centiliters", "centilitre", "centilitres" ->
                 Dimension.Volume to 10.0
+            "dl", "deciliter", "deciliters", "decilitre", "decilitres", "deziliter" ->
+                Dimension.Volume to 100.0
             "l", "liter", "liters", "litre", "litres" -> Dimension.Volume to 1_000.0
             "fl oz", "us fl oz", "floz", "fluid ounce", "fluid ounces" ->
                 Dimension.Volume to US_FLUID_OUNCE_ML

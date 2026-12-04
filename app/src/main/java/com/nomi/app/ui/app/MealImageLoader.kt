@@ -32,13 +32,18 @@ internal class MealImageLoader(
     private val scope: CoroutineScope,
     private val onError: (String) -> Unit,
 ) {
-    fun load(uri: Uri, onPrepared: (PreparedMealImage) -> Unit) {
+    fun load(
+        uri: Uri,
+        profile: MealImagePreprocessor.Profile = MealImagePreprocessor.Profile.TEXT_DOCUMENT,
+        onPrepared: (PreparedMealImage) -> Unit,
+    ) {
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
                     try {
-                        context.contentResolver.openInputStream(uri)?.use(MealImagePreprocessor::prepare)
-                            ?: error("The selected image could not be opened")
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            MealImagePreprocessor.prepare(stream, profile)
+                        } ?: error("The selected image could not be opened")
                     } finally {
                         deleteOwnedCameraCapture(context.applicationContext, uri)
                     }

@@ -85,6 +85,17 @@ interface FoodCatalogDao {
     @Query("SELECT * FROM foods WHERE id = :id LIMIT 1")
     suspend fun foodWithDetails(id: Long): FoodWithDetails?
 
+    @Query(
+        """
+        SELECT * FROM food_servings
+        WHERE food_id = :foodId
+          AND (normalized_name = :normalizedUnit OR LOWER(TRIM(unit)) = :normalizedUnit)
+        ORDER BY is_default DESC, id ASC
+        LIMIT 1
+        """,
+    )
+    suspend fun servingForUnit(foodId: Long, normalizedUnit: String): FoodServingEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertServing(serving: FoodServingEntity): Long
 
@@ -130,18 +141,15 @@ interface FoodCatalogDao {
     @Query(
         """
         SELECT f.* FROM foods AS f
-        WHERE f.id IN (
-            SELECT l.food_id FROM food_logs AS l
-            WHERE l.food_id IS NOT NULL
-            GROUP BY l.food_id
-            ORDER BY MAX(l.logged_at_epoch_millis) DESC
+        INNER JOIN (
+            SELECT food_id, MAX(logged_at_epoch_millis) AS last_logged
+            FROM food_logs
+            WHERE food_id IS NOT NULL
+            GROUP BY food_id
+            ORDER BY last_logged DESC
             LIMIT :limit
-        )
-        ORDER BY (
-            SELECT MAX(recent.logged_at_epoch_millis)
-            FROM food_logs AS recent
-            WHERE recent.food_id = f.id
-        ) DESC
+        ) AS recent ON recent.food_id = f.id
+        ORDER BY recent.last_logged DESC
         """,
     )
     fun observeRecentFoods(limit: Int = 25): Flow<List<FoodEntity>>

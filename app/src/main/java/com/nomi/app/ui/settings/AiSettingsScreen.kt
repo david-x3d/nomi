@@ -135,9 +135,14 @@ fun AiSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         val pair = setup as? AiKeySetup.GeminiWithExa
+                        val exaPair = setup as? AiKeySetup.ProviderWithExa
+                        val hasExaPair = pair != null || exaPair != null
                         val single = (setup as? AiKeySetup.Single)?.provider
-                        val provider = single?.provider ?: AiProviderKind.GEMINI
-                        val keyStored = pair?.hasGeminiKey ?: (single?.hasPrimaryApiKey == true)
+                        val provider = exaPair?.readerProvider ?: single?.provider ?: AiProviderKind.GEMINI
+                        val keyStored = pair?.hasGeminiKey
+                            ?: exaPair?.hasPrimaryKey
+                            ?: (single?.hasPrimaryApiKey == true)
+                        val exaStored = pair?.hasExaKey ?: (exaPair?.hasExaKey == true)
                         val submit = { if (keyEntry.hasInput) onConnectKeys() }
                         StoredKeyField(
                             value = keyEntry.input,
@@ -146,7 +151,7 @@ fun AiSettingsScreen(
                             stored = keyStored,
                             enabled = !keyEntry.isChecking,
                             isError = keyEntry.failedField == AiKeyField.PRIMARY,
-                            imeAction = if (pair != null) ImeAction.Next else ImeAction.Done,
+                            imeAction = if (hasExaPair) ImeAction.Next else ImeAction.Done,
                             onDone = submit,
                         )
                         provider.keyPageUrl()?.let { url ->
@@ -155,12 +160,12 @@ fun AiSettingsScreen(
                                 onClick = { runCatching { uriHandler.openUri(url) } },
                             )
                         }
-                        if (pair != null) {
+                        if (hasExaPair) {
                             StoredKeyField(
                                 value = keyEntry.searchInput,
                                 onValueChange = onSearchKeyChanged,
                                 name = nomiString("Exa API key"),
-                                stored = pair.hasExaKey,
+                                stored = exaStored,
                                 enabled = !keyEntry.isChecking,
                                 isError = keyEntry.failedField == AiKeyField.SEARCH,
                                 onDone = submit,
@@ -179,7 +184,7 @@ fun AiSettingsScreen(
                             Text(
                                 when {
                                     keyEntry.isChecking -> nomiString("Checking…")
-                                    pair != null -> nomiString("Check and save keys")
+                                    hasExaPair -> nomiString("Check and save keys")
                                     else -> nomiString("Check and save key")
                                 },
                             )
@@ -294,8 +299,10 @@ fun AiSettingsScreen(
             if (state.usesOpenRouter) {
                 item { SectionTitle("OpenRouter") }
                 item(key = "openrouter-provider") {
-                    // Kept locally while typing, so a save echoing back never moves the cursor.
-                    var slug by rememberSaveable { mutableStateOf(state.openRouterPreferredProvider) }
+                    // Keyed on external preference updates while preserving cursor during typing.
+                    var slug by rememberSaveable(state.openRouterPreferredProvider) {
+                        mutableStateOf(state.openRouterPreferredProvider)
+                    }
                     NomiTextField(
                         value = slug,
                         onValueChange = {
@@ -355,6 +362,10 @@ private fun AiStatusCard(ready: Boolean, setup: AiKeySetup) {
                 Text(
                     text = when (setup) {
                         is AiKeySetup.GeminiWithExa -> nomiString("Nomi has no AI credits of its own. Google Gemini reads what you log and Exa finds the nutrition sources, each on a key that is yours.")
+                        is AiKeySetup.ProviderWithExa -> nomiFormat(
+                            "Nomi has no AI credits of its own. Every lookup runs on your {0} key, and one key covers every task.",
+                            "${setup.readerProvider.localizedDisplayName()} + Exa",
+                        )
                         is AiKeySetup.Single -> nomiFormat(
                             "Nomi has no AI credits of its own. Every lookup runs on your {0} key, and one key covers every task.",
                             setup.provider.provider.localizedDisplayName(),

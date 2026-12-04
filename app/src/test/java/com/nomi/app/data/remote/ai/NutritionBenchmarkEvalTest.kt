@@ -9,6 +9,7 @@ import com.nomi.app.ai.prompt.AiPrompts
 import com.nomi.app.ai.validation.AiResponseValidator
 import com.nomi.app.ai.validation.AiValidationException
 import com.nomi.app.ai.validation.UserQuantityResolver
+import com.nomi.app.data.preferences.DEFAULT_EXA_OPENAI_MODEL
 import com.nomi.app.data.preferences.DEFAULT_OPENROUTER_MODEL
 import com.nomi.app.data.preferences.DEFAULT_OPENROUTER_RESEARCH_MODEL
 import java.nio.file.Files
@@ -55,16 +56,19 @@ class NutritionBenchmarkEvalTest {
             "NOMI_EVAL_CASE_IDS contains unknown or duplicate case IDs"
         }
         val providerMode = System.getenv("NOMI_EVAL_PROVIDER").orEmpty().ifBlank { "both" }
-        require(providerMode in setOf("both", "sonar", "exa_gemini")) {
-            "NOMI_EVAL_PROVIDER must be both, sonar, or exa_gemini"
+        require(providerMode in setOf("both", "sonar", "exa_gemini", "exa_openai", "exa_openrouter")) {
+            "NOMI_EVAL_PROVIDER must be both, sonar, exa_gemini, exa_openai, or exa_openrouter"
         }
-        val openRouterKey = if (providerMode in setOf("both", "sonar")) {
+        val openRouterKey = if (providerMode in setOf("both", "sonar", "exa_openrouter")) {
             requiredEnv("OPENROUTER_API_KEY")
         } else null
         val geminiKey = if (providerMode in setOf("both", "exa_gemini")) {
             requiredEnv("GEMINI_API_KEY")
         } else null
-        val exaKey = if (providerMode in setOf("both", "exa_gemini")) {
+        val openAiKey = if (providerMode == "exa_openai") {
+            requiredEnv("OPENAI_API_KEY")
+        } else null
+        val exaKey = if (providerMode in setOf("both", "exa_gemini", "exa_openai", "exa_openrouter")) {
             requiredEnv("EXA_API_KEY")
         } else null
         val suffix = System.getenv("NOMI_EVAL_OUTPUT_SUFFIX").orEmpty()
@@ -91,6 +95,46 @@ class NutritionBenchmarkEvalTest {
             Files.writeString(
                 results.resolve("exa_gemini${suffix}_raw.json"),
                 json.encodeToString(exaGemini),
+            )
+        }
+
+        if (providerMode == "exa_openai") {
+            val model = System.getenv("OPENAI_MODEL")?.takeIf(String::isNotBlank)
+                ?: DEFAULT_EXA_OPENAI_MODEL
+            val exaOpenAi = executeRun("exa_openai", cases) { case ->
+                executeExaOpenAiCompatible(
+                    input = case.input(),
+                    country = case.country(),
+                    kind = AiProviderKind.EXA_OPEN_AI,
+                    endpoint = OPENAI_ENDPOINT,
+                    model = model,
+                    apiKey = checkNotNull(openAiKey),
+                    exaKey = checkNotNull(exaKey),
+                )
+            }
+            Files.writeString(
+                results.resolve("exa_openai${suffix}_raw.json"),
+                json.encodeToString(exaOpenAi),
+            )
+        }
+
+        if (providerMode == "exa_openrouter") {
+            val model = System.getenv("OPENROUTER_MODEL")?.takeIf(String::isNotBlank)
+                ?: DEFAULT_EXA_OPENROUTER_EVAL_MODEL
+            val exaOpenRouter = executeRun("exa_openrouter", cases) { case ->
+                executeExaOpenAiCompatible(
+                    input = case.input(),
+                    country = case.country(),
+                    kind = AiProviderKind.EXA_OPEN_ROUTER,
+                    endpoint = OPENROUTER_ENDPOINT,
+                    model = model,
+                    apiKey = checkNotNull(openRouterKey),
+                    exaKey = checkNotNull(exaKey),
+                )
+            }
+            Files.writeString(
+                results.resolve("exa_openrouter${suffix}_raw.json"),
+                json.encodeToString(exaOpenRouter),
             )
         }
     }
@@ -165,6 +209,53 @@ class NutritionBenchmarkEvalTest {
                     geminiCredential = { credential },
                     localeCountryProvider = { country },
                 ).researchNutrition(intent)
+            }
+        }
+    }
+
+    private suspend fun executeExaOpenAiCompatible(
+        input: String,
+        country: String,
+        kind: AiProviderKind,
+        endpoint: String,
+        model: String,
+        apiKey: String,
+        exaKey: String,
+    ): RawCase {
+        val started = System.nanoTime()
+        return capture(started) {
+            OpenAiCompatibleClient().use { openAiClient ->
+                ExaGeminiHttpClient().use { exaClient ->
+                    val credential = AiRuntimeCredential.from(apiKey)
+                    val config = AiProviderConfig(
+                        kind = kind,
+                        endpoint = endpoint,
+                        model = model,
+                        timeoutMillis = 60_000,
+                    )
+                    val parsingProvider = OpenAiCompatibleProviders(
+                        client = openAiClient,
+                        parsingConfig = config,
+                        parsingCredential = { credential },
+                        nutritionConfig = config,
+                        nutritionCredential = { credential },
+                        portionConfig = config,
+                        portionCredential = { credential },
+                        visionConfig = config,
+                        visionCredential = { credential },
+                        localeCountryProvider = { country },
+                    )
+                    val intent = LocalFoodIntentParser.parseOrNull(input)
+                        ?: parsingProvider.parseFood(input)
+                    ExaGeminiNutritionProvider(
+                        exaSearch = exaClient,
+                        geminiExtractor = OpenAiNutritionExtractor(openAiClient),
+                        exaCredential = { AiRuntimeCredential.from(exaKey) },
+                        geminiConfig = config,
+                        geminiCredential = { credential },
+                        localeCountryProvider = { country },
+                    ).researchNutrition(intent)
+                }
             }
         }
     }
@@ -257,5 +348,7 @@ class NutritionBenchmarkEvalTest {
 
     private companion object {
         const val OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1"
+        const val OPENAI_ENDPOINT = "https://api.openai.com/v1"
+        const val DEFAULT_EXA_OPENROUTER_EVAL_MODEL = "openai/gpt-6-luna"
     }
 }

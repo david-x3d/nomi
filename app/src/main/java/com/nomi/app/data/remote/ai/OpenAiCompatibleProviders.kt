@@ -65,8 +65,9 @@ class OpenAiCompatibleProviders(
                 client.completeJson(
                     config = parsingConfig,
                     credential = parsingCredential(),
-                    systemPrompt = "You are Nomi's structured multilingual food parser.",
-                    userPrompt = AiPrompts.parseFood(text),
+                    systemPrompt = AiPrompts.parseFoodSystemPrompt(),
+                    userPrompt = AiPrompts.parseFoodUserPrompt(text),
+                    defaultReasoningEffort = "low",
                 ),
             )
         }
@@ -96,13 +97,12 @@ class OpenAiCompatibleProviders(
         localeCountry: String?,
         onPagesConsulted: suspend (List<String>) -> Unit = {},
     ): FoodAnalysis {
-        suspend fun research(prompt: String): FoodAnalysis = retryingUnreadableAnswer {
+        suspend fun research(userPrompt: String): FoodAnalysis = retryingUnreadableAnswer {
             val completion = client.completeWebSearchJson(
                 config = nutritionConfig,
                 credential = nutritionCredential(),
-                systemPrompt = "You compare multiple independent websites and report web-cited " +
-                    "source-serving nutrition as validated JSON only; Nomi performs serving arithmetic.",
-                userPrompt = prompt,
+                systemPrompt = AiPrompts.researchNutritionSystemPrompt(),
+                userPrompt = userPrompt,
             )
             // Reported before the answer is judged, so a rejected result still leaves a record
             // of where the search had been.
@@ -122,12 +122,12 @@ class OpenAiCompatibleProviders(
         }
 
         var reconciledAnalysis = research(
-            AiPrompts.researchNutrition(reconciledIntent, client.json, localeCountry),
+            AiPrompts.researchNutritionUserPrompt(reconciledIntent, client.json, localeCountry),
         )
         val unresolvedAmounts = unresolvedWebAmountItemIndexes(reconciledAnalysis)
         if (unresolvedAmounts.isNotEmpty()) {
             val amountResolution = research(
-                AiPrompts.researchNutritionAmountResolution(
+                AiPrompts.researchNutritionAmountResolutionUserPrompt(
                     intent = reconciledIntent,
                     json = client.json,
                     localeCountry = localeCountry,
@@ -187,12 +187,12 @@ class OpenAiCompatibleProviders(
                     config = nutritionConfig.copy(kind = when (nutritionConfig.kind) {
                         AiProviderKind.EXA_GEMINI -> AiProviderKind.GEMINI
                         AiProviderKind.EXA_OPEN_ROUTER -> AiProviderKind.OPEN_ROUTER
+                        AiProviderKind.EXA_OPEN_AI -> AiProviderKind.OPEN_AI
                         else -> nutritionConfig.kind
                     }),
                     credential = nutritionCredential(),
-                    systemPrompt = "You estimate nutrition per 100 g or 100 ml as validated JSON only; " +
-                        "Nomi performs all serving arithmetic.",
-                    userPrompt = AiPrompts.estimateNutrition(reconciledIntent, client.json, localeCountry),
+                    systemPrompt = AiPrompts.estimateNutritionSystemPrompt(),
+                    userPrompt = AiPrompts.estimateNutritionUserPrompt(reconciledIntent, client.json, localeCountry),
                     openRouterLimits = if (nutritionConfig.kind == AiProviderKind.EXA_OPEN_ROUTER) {
                         OpenRouterRequestLimits(
                             maxPromptPrice = OPENROUTER_RESEARCH_MAX_PROMPT_PRICE,
@@ -200,6 +200,7 @@ class OpenAiCompatibleProviders(
                             reasoningEffort = "low",
                         )
                     } else null,
+                    defaultReasoningEffort = "low",
                 ),
             )
         }
@@ -255,8 +256,9 @@ class OpenAiCompatibleProviders(
                 client.completeJson(
                     config = portionConfig,
                     credential = portionCredential(),
-                    systemPrompt = "You interpret portion corrections and never do nutrition arithmetic.",
-                    userPrompt = AiPrompts.adjustPortion(current, userCorrection, client.json),
+                    systemPrompt = AiPrompts.adjustPortionSystemPrompt(),
+                    userPrompt = AiPrompts.adjustPortionUserPrompt(current, userCorrection, client.json),
+                    defaultReasoningEffort = "low",
                 ),
             )
         }
@@ -277,8 +279,9 @@ class OpenAiCompatibleProviders(
                 client.completeJson(
                     config = portionConfig,
                     credential = portionCredential(),
-                    systemPrompt = "You route food corrections and never produce nutrition values.",
-                    userPrompt = AiPrompts.classifyFoodEdit(current, userEdit, client.json),
+                    systemPrompt = AiPrompts.classifyFoodEditSystemPrompt(),
+                    userPrompt = AiPrompts.classifyFoodEditUserPrompt(current, userEdit, client.json),
+                    defaultReasoningEffort = "low",
                 ),
             )
         }
@@ -294,9 +297,12 @@ class OpenAiCompatibleProviders(
             val raw = client.completeVisionJson(
                 config = visionConfig,
                 credential = visionCredential(),
-                prompt = AiPrompts.readNutritionLabel(),
+                systemPrompt = AiPrompts.readNutritionLabel(),
+                prompt = "Read the printed nutrition table in this image and return strict JSON.",
                 base64Image = Base64.encodeToString(imageBytes, Base64.NO_WRAP),
                 mediaType = mediaType,
+                imageDetail = "high",
+                defaultReasoningEffort = "low",
             )
             throwIfLabelUnreadable(client.json, raw)
             client.json.decodeFromString(raw)
@@ -306,14 +312,18 @@ class OpenAiCompatibleProviders(
 
     override suspend fun identifyFood(imageBytes: ByteArray, mediaType: String): VisionFoodResult {
         require(imageBytes.isNotEmpty()) { "The selected image is empty" }
+        val languageCode = Locale.getDefault().language.takeIf(String::isNotBlank)
         val visionResult: VisionFoodResult = retryingUnreadableAnswer {
             client.json.decodeFromString(
                 client.completeVisionJson(
                     config = visionConfig,
                     credential = visionCredential(),
-                    prompt = AiPrompts.identifyFoodFromPhoto(),
+                    systemPrompt = AiPrompts.identifyFoodFromPhoto(languageCode),
+                    prompt = "Identify every food, drink, sauce, and visible portion in this meal photo and return strict JSON.",
                     base64Image = Base64.encodeToString(imageBytes, Base64.NO_WRAP),
                     mediaType = mediaType,
+                    imageDetail = "auto",
+                    defaultReasoningEffort = "low",
                 ),
             )
         }
@@ -327,10 +337,13 @@ class OpenAiCompatibleProviders(
                 client.completeVisionJson(
                     config = visionConfig,
                     credential = visionCredential(),
-                    prompt = AiPrompts.readRestaurantMenu(),
+                    systemPrompt = AiPrompts.readRestaurantMenu(),
+                    prompt = "Transcribe every orderable food and drink on this restaurant menu page into strict JSON.",
                     base64Image = Base64.encodeToString(imageBytes, Base64.NO_WRAP),
                     mediaType = mediaType,
                     maxTokens = 8_192,
+                    imageDetail = "high",
+                    defaultReasoningEffort = "low",
                 ),
             )
         }

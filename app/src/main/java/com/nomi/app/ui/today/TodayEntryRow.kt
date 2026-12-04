@@ -2,15 +2,18 @@ package com.nomi.app.ui.today
 
 import androidx.compose.runtime.Composable
 import com.nomi.app.ui.feedback.rememberNomiHaptics
-import com.nomi.app.ui.logging.FoodLoggingUiState
 
-/** Rendering one row does not own the deletion operation or its undo window. */
+/**
+ * Rendering one row does not own the deletion operation or its undo window.
+ *
+ * Receives [editingText] (non-null ONLY when this specific row is being rewritten inline) rather
+ * than the full `loggingState`, so keystrokes in the composer never recompose unrelated rows.
+ */
 @Composable
 internal fun TodayEntryRow(
     entry: TodayFoodEntry,
     deletion: PendingFoodDeletion?,
-    editedEntryId: Long?,
-    loggingState: FoodLoggingUiState,
+    editingText: String?,
     caret: Int,
     onCaretChanged: (Int) -> Unit,
     onCloseComposer: () -> Unit,
@@ -28,13 +31,11 @@ internal fun TodayEntryRow(
 ) {
     val haptics = rememberNomiHaptics()
     val pending = deletion
-    val editingThisEntry = entry.id == editedEntryId &&
-        loggingState is FoodLoggingUiState.Input
     when {
         // The row becomes the line you write on, so a rewrite happens
         // where the entry already sits.
-        editingThisEntry -> InlineComposerCanvas(
-            text = loggingState.text,
+        editingText != null -> InlineComposerCanvas(
+            text = editingText,
             autoFocus = true,
             fillsPage = false,
             initialCaret = caret,
@@ -72,7 +73,6 @@ internal fun TodayEntryRow(
                 haptics.confirmed()
                 onUndoDeleteFood(entry.id)
             },
-
         )
     }
 }

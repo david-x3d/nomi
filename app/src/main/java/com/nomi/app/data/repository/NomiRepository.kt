@@ -72,6 +72,7 @@ data class SaveLoggedMealRequest(
 
 const val HEALTH_CONNECT_WEIGHT_SOURCE = "health_connect"
 private const val HEALTH_CONNECT_WEIGHT_LOOKUP_BATCH_SIZE = 500
+private const val RESEARCH_CACHE_PRUNE_INTERVAL_MILLIS = 60L * 60_000L
 
 internal data class ExternalWeightChanges(
     val additions: List<WeightEntryEntity>,
@@ -140,6 +141,7 @@ class NomiRepository(
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+    private val lastResearchCachePruneMillis = java.util.concurrent.atomic.AtomicLong(0L)
 
     val profile: Flow<UserProfileEntity?> = profileDao.observeProfile()
     val currentPlan: Flow<NutritionPlanEntity?> = profileDao.observeCurrentPlan()
@@ -314,7 +316,13 @@ class NomiRepository(
         key: FoodAnalysisCacheKey,
         nowEpochMillis: Long = System.currentTimeMillis(),
     ): FoodAnalysis? {
-        catalogDao.deleteExpiredResearchCache(nowEpochMillis)
+        // Throttle expired-row cleanup so hot cache reads don't take a SQLite write lock every time.
+        val lastPrune = lastResearchCachePruneMillis.get()
+        if (nowEpochMillis - lastPrune >= RESEARCH_CACHE_PRUNE_INTERVAL_MILLIS &&
+            lastResearchCachePruneMillis.compareAndSet(lastPrune, nowEpochMillis)
+        ) {
+            catalogDao.deleteExpiredResearchCache(nowEpochMillis)
+        }
         val stored = catalogDao.freshResearchCache(key.storageKey(), nowEpochMillis) ?: return null
         return runCatching {
             researchCacheJson.decodeFromString<FoodAnalysis>(stored.analysisJson)
@@ -323,6 +331,9 @@ class NomiRepository(
             null
         }
     }
+
+    suspend fun servingForUnit(foodId: Long, normalizedUnit: String): FoodServingEntity? =
+        catalogDao.servingForUnit(foodId, normalize(normalizedUnit))
 
     /** Estimates never enter this cache: only a successfully sourced web result can bypass search. */
     suspend fun cacheFoodResearch(
@@ -463,10 +474,9 @@ class NomiRepository(
             ?.let { entryGroupId -> logDao.logsByEntryGroupId(entryGroupId) }
             ?.ifEmpty { listOf(source) }
             ?: listOf(source)
-        snapshots.forEach { snapshot ->
-            check(logDao.deleteLogById(snapshot.id) == 1) {
-                "Food log changed before it could be deleted"
-            }
+        val deleted = logDao.deleteLogsByIds(snapshots.map(FoodLogEntity::id))
+        check(deleted == snapshots.size) {
+            "Food log changed before it could be deleted"
         }
         snapshots
     }
@@ -487,13 +497,14 @@ class NomiRepository(
             require(log.id > 0) { "Only persisted food logs can be restored" }
             validateLog(log)
         }
-        val existing = logs.mapNotNull { logDao.log(it.id) }
-        if (existing.isNotEmpty()) {
-            return@withTransaction existing.size == logs.size &&
-                logs.all { log -> logDao.log(log.id) == log }
+        val existingById = logDao.logsByIds(logs.map(FoodLogEntity::id)).associateBy(FoodLogEntity::id)
+        if (existingById.isNotEmpty()) {
+            return@withTransaction existingById.size == logs.size &&
+                logs.all { log -> existingById[log.id] == log }
         }
-        logs.forEach { log ->
-            check(logDao.insertLog(log) == log.id) { "The deleted food could not be restored" }
+        val inserted = logDao.insertLogs(logs)
+        check(inserted.size == logs.size && inserted.zip(logs).all { (id, log) -> id == log.id }) {
+            "The deleted food could not be restored"
         }
         true
     }
@@ -580,8 +591,10 @@ class NomiRepository(
     suspend fun saveLoggedMeal(request: SaveLoggedMealRequest): Long = database.withTransaction {
         require(request.name.isNotBlank()) { "A saved meal needs a name" }
         require(request.logIds.isNotEmpty()) { "Select at least one log" }
-        val logs = request.logIds.distinct().map { id ->
-            checkNotNull(logDao.log(id)) { "Food log $id does not exist" }
+        val uniqueIds = request.logIds.distinct()
+        val byId = logDao.logsByIds(uniqueIds).associateBy(FoodLogEntity::id)
+        val logs = uniqueIds.map { id ->
+            checkNotNull(byId[id]) { "Food log $id does not exist" }
         }
         val (meal, items) = savedMealFromLogs(
             name = request.name,

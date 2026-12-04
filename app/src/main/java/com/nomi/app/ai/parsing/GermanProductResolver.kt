@@ -43,6 +43,18 @@ object GermanProductResolver {
         ProductHint("CORNY", "CORNY", "cereal bar", "corny", "corny riegel"),
         ProductHint("LEIBNIZ Butterkeks", "Bahlsen", "butter biscuit", "leibniz keks", "leibniz butterkeks"),
         ProductHint("Prinzen Rolle", "DeBeukelaer", "sandwich biscuit", "prinzenrolle", "prinzen rolle"),
+        ProductHint("Kinder Country", "Ferrero", "cereal milk chocolate bar", "kinder country"),
+        ProductHint("Kinder Schoko-Bons", "Ferrero", "milk chocolate hazelnut bites", "schoko bons", "schokobons", "kinder schoko bons"),
+        ProductHint("Kinder Maxi King", "Ferrero", "chilled caramel hazelnut snack", "maxi king", "kinder maxi king"),
+        ProductHint("Paulaner Spezi", "Paulaner", "cola orange soft drink", "paulaner spezi", "spezi"),
+        ProductHint("Mezzo Mix", "Coca-Cola", "cola orange soft drink", "mezzo mix", "mezzomix"),
+        ProductHint("Ehrmann High Protein Pudding", "Ehrmann", "high protein dairy pudding", "ehrmann high protein", "high protein pudding"),
+        ProductHint("Snickers", "Mars", "peanut caramel chocolate bar", "snickers"),
+        ProductHint("Twix", "Mars", "caramel biscuit chocolate bar", "twix"),
+        ProductHint("Bounty", "Mars", "coconut chocolate bar", "bounty"),
+        ProductHint("KitKat", "Nestlé", "wafer chocolate bar", "kitkat", "kit kat"),
+        ProductHint("Dr. Oetker Ristorante", "Dr. Oetker", "thin crust frozen pizza", "ristorante", "dr oetker ristorante"),
+        ProductHint("Wagner Steinofen", "Original Wagner", "frozen stone-oven pizza", "wagner pizza", "wagner steinofen"),
     )
 
     fun enrich(
@@ -65,7 +77,7 @@ object GermanProductResolver {
 
         return item.copy(
             name = if (canonicalizeName) match.canonicalName else item.name,
-            brand = match.brand,
+            brand = item.brand?.takeIf(String::isNotBlank) ?: match.brand,
             assumptions = (item.assumptions + assumption).distinct().takeLast(12),
         )
     }

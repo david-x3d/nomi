@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.nomi.app.NomiApplication
 import com.nomi.app.R
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
  */
 class BackgroundFoodLoggingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeStarts = AtomicInteger(0)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,13 +49,22 @@ class BackgroundFoodLoggingService : Service() {
 
         val app = application as? NomiApplication
         if (app != null) {
+            activeStarts.incrementAndGet()
             serviceScope.launch {
-                app.container.pendingLoggingManager.drainQueue()
-                stopForegroundCompat()
-                stopSelf(startId)
+                try {
+                    app.container.pendingLoggingManager.drainQueue()
+                } finally {
+                    // Only remove foreground state when the last overlapping start completes.
+                    if (activeStarts.decrementAndGet() == 0) {
+                        stopForegroundCompat()
+                    }
+                    stopSelf(startId)
+                }
             }
         } else {
-            stopForegroundCompat()
+            if (activeStarts.get() == 0) {
+                stopForegroundCompat()
+            }
             stopSelf(startId)
         }
         return START_NOT_STICKY

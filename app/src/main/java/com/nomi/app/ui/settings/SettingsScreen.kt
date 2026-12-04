@@ -471,6 +471,8 @@ private fun SettingsUiState.aiSummary(): String {
     val providers = when (val setup = aiKeySetup) {
         is AiKeySetup.GeminiWithExa ->
             "${AiProviderKind.GEMINI.localizedDisplayName()} + Exa"
+        is AiKeySetup.ProviderWithExa ->
+            "${setup.readerProvider.localizedDisplayName()} + Exa"
         is AiKeySetup.Single -> setup.provider.provider.localizedDisplayName()
         AiKeySetup.PerTask -> nomiString("A provider per task")
     }

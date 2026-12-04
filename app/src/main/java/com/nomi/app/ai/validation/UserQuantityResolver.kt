@@ -32,7 +32,7 @@ object UserQuantityResolver {
             "(?:l(?:ö|oe|o)ffel|spoons?)|" +
             // Spelled-out and US units sit beside their abbreviations: without them "500 milliliters
             // juice" or "1 lb chicken" fell through to the count pattern and logged 500 pieces.
-            "ml|milliliters?|millilitres?|cl|l|liters?|litres?|" +
+            "ml|milliliters?|millilitres?|cl|dl|deciliters?|decilitres?|deziliter|l|liters?|litres?|" +
             "(?:us\\s*)?fl\\.?\\s*oz|oz|ounces?|lbs?|pounds?)"
     private val decimal = "(\\d+(?:[.,]\\d+)?)"
 
@@ -50,10 +50,11 @@ object UserQuantityResolver {
     )
 
     private val fractionPackagePattern = Regex(
-        """(?iu)(½|⅓|⅔|1\s*/\s*2|1\s*/\s*3|2\s*/\s*3|""" +
-            """one\s+half|half|one\s+third|two\s+thirds?|""" +
+        """(?iu)(½|⅓|⅔|¼|¾|1\s*/\s*2|1\s*/\s*3|2\s*/\s*3|1\s*/\s*4|3\s*/\s*4|""" +
+            """one\s+half|half|one\s+third|two\s+thirds?|one\s+quarter|a\s+quarter|quarter|three\s+quarters?|""" +
             """die\s+h(?:ä|ae)lfte|eine[nrms]?\s+halbe[nrms]?|halb(?:e[nrms]?)?|""" +
-            """ein(?:e[nrms]?)?\s+drittel|zwei\s+drittel)\s*""" +
+            """ein(?:e[nrms]?)?\s+drittel|zwei\s+drittel|""" +
+            """ein(?:e[nrms]?)?\s+viertel|drei\s+viertel|viertel)\s*""" +
             """(?:(?:of|von)\s+)?(?:(?:a|an|the|einer|einem|einen|eine|der|dem|den)\s+)?""" +
             """$decimal\s*[-–—]?\s*$amountUnit\b""",
     )
@@ -515,6 +516,8 @@ object UserQuantityResolver {
                 CanonicalMeasure(quantity * 15.0, "ml")
             "ml", "milliliter", "milliliters", "millilitre", "millilitres" -> CanonicalMeasure(quantity, "ml")
             "cl" -> CanonicalMeasure(quantity * 10.0, "ml")
+            "dl", "deciliter", "deciliters", "decilitre", "decilitres", "deziliter" ->
+                CanonicalMeasure(quantity * 100.0, "ml")
             "l", "liter", "liters", "litre", "litres" -> CanonicalMeasure(quantity * 1_000.0, "ml")
             "fl oz", "us fl oz" -> CanonicalMeasure(quantity * US_FLUID_OUNCE_ML, "ml")
             else -> throw AiValidationException("Unsupported explicit quantity unit: $rawUnit")
@@ -523,10 +526,15 @@ object UserQuantityResolver {
 
     private fun fraction(raw: String): Pair<Int, Int> {
         val token = raw.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+        val compact = token.replace(" ", "")
         return when {
-            token == "⅔" || token.replace(" ", "") == "2/3" ||
+            token == "¾" || compact == "3/4" ||
+                token.startsWith("three quarter") || token.startsWith("drei viertel") -> 3 to 4
+            token == "¼" || compact == "1/4" ||
+                token.contains("quarter") || token.contains("viertel") -> 1 to 4
+            token == "⅔" || compact == "2/3" ||
                 token.startsWith("two third") || token.startsWith("zwei drittel") -> 2 to 3
-            token == "⅓" || token.replace(" ", "") == "1/3" ||
+            token == "⅓" || compact == "1/3" ||
                 token.startsWith("one third") || token.contains("drittel") -> 1 to 3
             else -> 1 to 2
         }

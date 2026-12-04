@@ -5,11 +5,13 @@ import com.nomi.app.ai.model.AiProviderKind
 import com.nomi.app.ai.model.AiRuntimeCredential
 import com.nomi.app.ai.usage.AiUsageResolutionKind
 import com.nomi.app.ai.usage.AiUsageSample
+import com.nomi.app.data.remote.SharedHttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.bearerAuth
@@ -22,7 +24,9 @@ import io.ktor.serialization.kotlinx.json.json
 import com.nomi.app.ai.validation.AiValidationException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.SerializationException
+import okhttp3.OkHttpClient
 import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -52,14 +56,45 @@ class OpenAiCompatibleClient(
         expectSuccess = true
     },
     private val onUsageRecorded: ((AiUsageSample) -> Unit)? = null,
+    private val retryDelay: suspend (Long) -> Unit = { delay(it) },
 ) : AutoCloseable {
+
+    companion object {
+        fun defaultJson(): Json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            explicitNulls = false
+            encodeDefaults = true
+        }
+
+        fun withSharedOkHttp(
+            okHttpClient: OkHttpClient,
+            onUsageRecorded: ((AiUsageSample) -> Unit)? = null,
+        ): OpenAiCompatibleClient {
+            val json = defaultJson()
+            return OpenAiCompatibleClient(
+                json = json,
+                httpClient = SharedHttpClientFactory.createKtorClient(okHttpClient, json),
+                onUsageRecorded = onUsageRecorded,
+            )
+        }
+    }
 
     suspend fun completeJson(
         config: AiProviderConfig,
         credential: AiRuntimeCredential,
         systemPrompt: String,
         userPrompt: String,
-    ): String = completeJson(config, credential, systemPrompt, userPrompt, openRouterLimits = null)
+        defaultReasoningEffort: String? = null,
+    ): String = completeJson(
+        config = config,
+        credential = credential,
+        systemPrompt = systemPrompt,
+        userPrompt = userPrompt,
+        openRouterLimits = null,
+        defaultReasoningEffort = defaultReasoningEffort,
+    )
 
     internal suspend fun completeJson(
         config: AiProviderConfig,
@@ -67,6 +102,7 @@ class OpenAiCompatibleClient(
         systemPrompt: String,
         userPrompt: String,
         openRouterLimits: OpenRouterRequestLimits?,
+        defaultReasoningEffort: String? = null,
     ): String = completeResponse(
         config = config,
         credential = credential,
@@ -76,6 +112,7 @@ class OpenAiCompatibleClient(
         ),
         maxTokens = 4_096,
         openRouterLimits = openRouterLimits,
+        defaultReasoningEffort = defaultReasoningEffort,
     ).structuredContent()
 
     internal suspend fun completeStructuredJson(
@@ -87,6 +124,7 @@ class OpenAiCompatibleClient(
         schema: JsonObject,
         maxTokens: Int = 4_096,
         openRouterLimits: OpenRouterRequestLimits? = null,
+        defaultReasoningEffort: String? = null,
     ): String = completeResponse(
         config = config,
         credential = credential,
@@ -100,6 +138,7 @@ class OpenAiCompatibleClient(
         ),
         maxTokens = maxTokens,
         openRouterLimits = openRouterLimits,
+        defaultReasoningEffort = defaultReasoningEffort,
     ).structuredContent()
 
     /**
@@ -138,6 +177,9 @@ class OpenAiCompatibleClient(
         base64Image: String,
         mediaType: String,
         maxTokens: Int? = null,
+        systemPrompt: String? = null,
+        imageDetail: String? = null,
+        defaultReasoningEffort: String? = null,
     ): String {
         val content = buildJsonArray {
             add(buildJsonObject {
@@ -148,14 +190,24 @@ class OpenAiCompatibleClient(
                 put("type", "image_url")
                 put("image_url", buildJsonObject {
                     put("url", "data:$mediaType;base64,$base64Image")
+                    if (imageDetail != null && config.kind != AiProviderKind.GEMINI) {
+                        put("detail", imageDetail)
+                    }
                 })
             })
+        }
+        val messages = buildList {
+            if (!systemPrompt.isNullOrBlank()) {
+                add(ChatMessage("system", JsonPrimitive(systemPrompt)))
+            }
+            add(ChatMessage("user", content))
         }
         return complete(
             config = config,
             credential = credential,
-            messages = listOf(ChatMessage("user", content)),
+            messages = messages,
             maxTokens = maxTokens,
+            defaultReasoningEffort = defaultReasoningEffort,
         )
     }
 
@@ -164,11 +216,13 @@ class OpenAiCompatibleClient(
         credential: AiRuntimeCredential,
         messages: List<ChatMessage>,
         maxTokens: Int? = null,
+        defaultReasoningEffort: String? = null,
     ): String = completeResponse(
         config = config,
         credential = credential,
         messages = messages,
         maxTokens = maxTokens,
+        defaultReasoningEffort = defaultReasoningEffort,
     ).structuredContent()
 
     private suspend fun completeResponse(
@@ -179,26 +233,29 @@ class OpenAiCompatibleClient(
         forcedResponseFormat: ResponseFormat? = null,
         maxTokens: Int? = null,
         openRouterLimits: OpenRouterRequestLimits? = null,
+        defaultReasoningEffort: String? = null,
     ): ChatCompletionResponse {
-        val response = httpClient.post(config.chatCompletionsUrl()) {
-            contentType(ContentType.Application.Json)
-            bearerAuth(credential.revealForRequest())
-            config.extraHeaders.forEach { (name, value) -> header(name, value) }
-            setBody(
-                chatCompletionRequest(
-                    config = config,
-                    messages = messages,
-                    requireWebSearch = requireWebSearch,
-                    forcedResponseFormat = forcedResponseFormat,
-                    maxTokens = maxTokens,
-                    openRouterLimits = openRouterLimits,
-                ),
-            )
-            timeout {
-                requestTimeoutMillis = config.effectiveTimeoutMillis()
-                socketTimeoutMillis = config.effectiveTimeoutMillis()
-            }
-        }.body<ChatCompletionResponse>()
+        val requestBody = chatCompletionRequest(
+            config = config,
+            messages = messages,
+            requireWebSearch = requireWebSearch,
+            forcedResponseFormat = forcedResponseFormat,
+            maxTokens = maxTokens,
+            openRouterLimits = openRouterLimits,
+            defaultReasoningEffort = defaultReasoningEffort,
+        )
+        val response = withTransientHttpRetry(config.kind.name) {
+            httpClient.post(config.chatCompletionsUrl()) {
+                contentType(ContentType.Application.Json)
+                bearerAuth(credential.revealForRequest())
+                config.extraHeaders.forEach { (name, value) -> header(name, value) }
+                setBody(requestBody)
+                timeout {
+                    requestTimeoutMillis = config.effectiveTimeoutMillis()
+                    socketTimeoutMillis = config.effectiveTimeoutMillis()
+                }
+            }.body<ChatCompletionResponse>()
+        }
         val pipeline = when {
             messages.any { it.content is JsonArray } -> "VISION"
             requireWebSearch -> "FOOD_RESEARCH"
@@ -213,6 +270,7 @@ class OpenAiCompatibleClient(
                 model = config.model,
                 promptTokens = response.usage?.promptTokens ?: 0,
                 completionTokens = response.usage?.completionTokens ?: 0,
+                thoughtsTokens = response.usage?.completionTokensDetails?.reasoningTokens ?: 0,
                 reportedCostUsd = response.usage?.cost,
             ),
         )
@@ -226,19 +284,21 @@ class OpenAiCompatibleClient(
         userPrompt: String,
     ): WebSearchCompletion {
         val endpoint = config.endpoint.trimEnd('/') + "/responses"
-        val body = httpClient.post(endpoint) {
-            contentType(ContentType.Application.Json)
-            bearerAuth(credential.revealForRequest())
-            config.extraHeaders.forEach { (name, value) -> header(name, value) }
-            setBody(
-                openRouterResponsesResearchRequest(config, systemPrompt, userPrompt),
-            )
-            timeout {
-                requestTimeoutMillis = config.effectiveTimeoutMillis()
-                socketTimeoutMillis = config.effectiveTimeoutMillis()
-            }
-        }.body<JsonObject>()
+        val requestBody = openRouterResponsesResearchRequest(config, systemPrompt, userPrompt)
+        val body = withTransientHttpRetry("OpenRouter") {
+            httpClient.post(endpoint) {
+                contentType(ContentType.Application.Json)
+                bearerAuth(credential.revealForRequest())
+                config.extraHeaders.forEach { (name, value) -> header(name, value) }
+                setBody(requestBody)
+                timeout {
+                    requestTimeoutMillis = config.effectiveTimeoutMillis()
+                    socketTimeoutMillis = config.effectiveTimeoutMillis()
+                }
+            }.body<JsonObject>()
+        }
         val usage = body["usage"] as? JsonObject
+        val outputDetails = usage?.get("output_tokens_details") as? JsonObject
         onUsageRecorded?.invoke(
             AiUsageSample(
                 pipeline = "FOOD_RESEARCH",
@@ -247,12 +307,41 @@ class OpenAiCompatibleClient(
                 model = config.model,
                 promptTokens = (usage?.get("input_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
                 completionTokens = (usage?.get("output_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+                thoughtsTokens = (outputDetails?.get("reasoning_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
                 reportedCostUsd = (usage?.get("cost") as? JsonPrimitive)?.content?.toDoubleOrNull(),
             ),
         )
         return body.responsesWebCompletion(
             providerName = "OpenRouter",
             requiresFetchedBrandedSource = true,
+        )
+    }
+
+    private suspend fun <T> withTransientHttpRetry(
+        providerName: String,
+        request: suspend () -> T,
+    ): T {
+        var lastFailure: ResponseException? = null
+        repeat(OPENAI_TRANSIENT_HTTP_ATTEMPTS) { attempt ->
+            try {
+                return request()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: ResponseException) {
+                if (failure.response.status.value !in OPENAI_TRANSIENT_STATUS_CODES) throw failure
+                lastFailure = failure
+                if (attempt < OPENAI_TRANSIENT_HTTP_ATTEMPTS - 1) {
+                    val retryAfterMillis = failure.response.headers["Retry-After"]
+                        ?.toLongOrNull()?.times(1_000)
+                    retryDelay(transientRetryDelayMillis(attempt, retryAfterMillis))
+                }
+            }
+        }
+        val failure = checkNotNull(lastFailure)
+        throw ProviderTemporarilyUnavailableException(
+            providerName = providerName,
+            statusCode = failure.response.status.value,
+            cause = failure,
         )
     }
 
@@ -269,6 +358,9 @@ class OpenAiCompatibleClient(
 internal fun AiProviderConfig.effectiveTimeoutMillis(): Long =
     timeoutMillis ?: HttpTimeoutConfig.INFINITE_TIMEOUT_MS
 
+private const val OPENAI_TRANSIENT_HTTP_ATTEMPTS = 3
+private val OPENAI_TRANSIENT_STATUS_CODES = setOf(429, 500, 502, 503, 504)
+
 @Serializable
 internal data class ChatCompletionRequest(
     val model: String,
@@ -277,6 +369,7 @@ internal data class ChatCompletionRequest(
     @SerialName("response_format") val responseFormat: ResponseFormat? = null,
     @SerialName("web_search_options") val webSearchOptions: WebSearchOptions? = null,
     @SerialName("max_tokens") val maxTokens: Int? = null,
+    @SerialName("max_completion_tokens") val maxCompletionTokens: Int? = null,
     /** OpenRouter only: which endpoints may serve the request, including a price ceiling. */
     val provider: OpenRouterProviderPreferences? = null,
     /** OpenRouter only: how much the model may think before it answers. */
@@ -389,7 +482,13 @@ private data class ChatUsage(
     @SerialName("prompt_tokens") val promptTokens: Int? = null,
     @SerialName("completion_tokens") val completionTokens: Int? = null,
     @SerialName("total_tokens") val totalTokens: Int? = null,
+    @SerialName("completion_tokens_details") val completionTokensDetails: CompletionTokensDetails? = null,
     val cost: Double? = null,
+)
+
+@Serializable
+private data class CompletionTokensDetails(
+    @SerialName("reasoning_tokens") val reasoningTokens: Int? = null,
 )
 
 @Serializable
@@ -465,13 +564,54 @@ internal fun AiProviderConfig.usesNativeWebSearch(): Boolean {
 
 /**
  * OpenRouter variants can also differ in sampling-parameter support, so let the routed endpoint
- * use its default. Direct OpenAI gpt-5 and o-series models likewise require their default.
+ * use its default. Direct OpenAI gpt-5, gpt-6, and o-series models likewise require their default.
  */
 internal fun AiProviderConfig.supportsCustomTemperature(): Boolean {
-    if (kind == AiProviderKind.OPEN_ROUTER) return false
+    if (kind == AiProviderKind.OPEN_ROUTER || kind == AiProviderKind.EXA_OPEN_ROUTER) return false
     val normalized = model.trim().lowercase(Locale.ROOT).removePrefix("openai/")
-    return !(normalized.startsWith("gpt-5") || normalized.startsWith("o1") ||
-        normalized.startsWith("o3") || normalized.startsWith("o4"))
+    return !(normalized.startsWith("gpt-5") || normalized.startsWith("gpt-6") ||
+        normalized.startsWith("o1") || normalized.startsWith("o3") || normalized.startsWith("o4"))
+}
+
+/**
+ * Direct OpenAI reasoning models (gpt-5, gpt-6, o-series) expect `max_completion_tokens`
+ * instead of the legacy `max_tokens` field.
+ */
+internal fun AiProviderConfig.usesMaxCompletionTokens(): Boolean {
+    if (kind != AiProviderKind.OPEN_AI && kind != AiProviderKind.EXA_OPEN_AI) return false
+    val normalized = model.trim().lowercase(Locale.ROOT).removePrefix("openai/")
+    return normalized.startsWith("gpt-5") || normalized.startsWith("gpt-6") ||
+        normalized.startsWith("o1") || normalized.startsWith("o3") || normalized.startsWith("o4")
+}
+
+/** Whether [model] is a known reasoning model that accepts a low-latency default reasoning effort. */
+internal fun AiProviderConfig.isKnownReasoningModel(): Boolean {
+    val normalized = model.trim().lowercase(Locale.ROOT).removePrefix("openai/")
+    return normalized.startsWith("gpt-6") ||
+        normalized.startsWith("gpt-5") ||
+        normalized.startsWith("o1") ||
+        normalized.startsWith("o3") ||
+        normalized.startsWith("o4") ||
+        normalized.startsWith("google/gemini-2.5") ||
+        normalized.startsWith("google/gemini-3") ||
+        normalized.startsWith("google/gemini-4") ||
+        normalized.startsWith("gemini-2.5") ||
+        normalized.startsWith("gemini-3") ||
+        normalized.startsWith("gemini-4")
+}
+
+/**
+ * OpenAI's gpt-6 and o-series models treat `"low"` as their minimum reasoning effort and reject
+ * `"none"`. Normalizing `"none"` to `"low"` keeps "Off" in Settings working cleanly on GPT-6 Luna.
+ */
+private fun AiProviderConfig.normalizeReasoningWireValue(wire: String?): String? {
+    if (wire == null) return null
+    val normalized = model.trim().lowercase(Locale.ROOT).removePrefix("openai/")
+    val rejectsNone = normalized.startsWith("gpt-6") ||
+        normalized.startsWith("o1") ||
+        normalized.startsWith("o3") ||
+        normalized.startsWith("o4")
+    return if (wire == "none" && rejectsNone) "low" else wire
 }
 
 internal fun chatCompletionRequest(
@@ -481,45 +621,64 @@ internal fun chatCompletionRequest(
     forcedResponseFormat: ResponseFormat? = null,
     maxTokens: Int? = null,
     openRouterLimits: OpenRouterRequestLimits? = null,
-): ChatCompletionRequest = ChatCompletionRequest(
-    model = config.model,
-    messages = messages,
-    temperature = config.temperature.takeIf { config.supportsCustomTemperature() },
-    responseFormat = forcedResponseFormat ?: when {
-        // OpenRouter search spans providers with different structured-output constraints, so
-        // its research path relies on the JSON-only prompt plus Nomi's app-side validation.
-        requireWebSearch && config.kind == AiProviderKind.PERPLEXITY ->
-            nutritionResearchResponseFormat()
-        requireWebSearch && config.kind == AiProviderKind.OPEN_ROUTER -> null
-        config.supportsJsonObjectResponseFormat() -> ResponseFormat()
+    defaultReasoningEffort: String? = null,
+): ChatCompletionRequest {
+    val useCompletionTokens = config.usesMaxCompletionTokens()
+    val effectiveOpenRouterReasoning = when (config.kind) {
+        AiProviderKind.OPEN_ROUTER -> config.normalizeReasoningWireValue(
+            config.chosenReasoningEffort()
+                ?: openRouterLimits?.reasoningEffort
+                ?: defaultReasoningEffort?.takeIf { config.isKnownReasoningModel() },
+        )
         else -> null
-    },
-    webSearchOptions = WebSearchOptions().takeIf {
-        requireWebSearch && config.kind == AiProviderKind.OPEN_AI
-    },
-    maxTokens = maxTokens,
-    provider = config.openRouterProviderPreferences(openRouterLimits),
-    // The level chosen in Settings wins over the low effort research asks for by itself.
-    reasoning = (config.chosenReasoningEffort().takeIf { config.kind == AiProviderKind.OPEN_ROUTER }
-        ?: openRouterLimits?.reasoningEffort)?.let { OpenRouterReasoning(effort = it) },
-    reasoningEffort = config.chosenReasoningEffort().takeIf { config.takesReasoningEffortField() },
-).also {
-    require(openRouterLimits == null || config.kind == AiProviderKind.OPEN_ROUTER) {
-        "OpenRouter request limits only apply to OpenRouter."
     }
-    // OpenAI accepts web_search_options only on its search models and 400s otherwise.
-    require(
-        !requireWebSearch || config.kind != AiProviderKind.OPEN_AI ||
-            config.model.contains("search", ignoreCase = true),
-    ) {
-        "Configure Food research with an OpenAI web-search model such as " +
-            "gpt-4o-search-preview, or use Perplexity/OpenRouter."
-    }
-    // Gemini on its own answers from what it already knows. Research has to cite pages, which is
-    // what the Exa half of Exa + Gemini is for.
-    require(!requireWebSearch || config.kind != AiProviderKind.GEMINI) {
-        "Configure Food research with Exa + Gemini, which searches the web. Google Gemini " +
-            "on its own cannot."
+    val effectiveReasoningEffort = if (config.takesReasoningEffortField()) {
+        config.normalizeReasoningWireValue(
+            config.chosenReasoningEffort()
+                ?: defaultReasoningEffort?.takeIf { config.isKnownReasoningModel() },
+        )
+    } else null
+
+    return ChatCompletionRequest(
+        model = config.model,
+        messages = messages,
+        temperature = config.temperature.takeIf { config.supportsCustomTemperature() },
+        responseFormat = forcedResponseFormat ?: when {
+            // OpenRouter search spans providers with different structured-output constraints, so
+            // its research path relies on the JSON-only prompt plus Nomi's app-side validation.
+            requireWebSearch && config.kind == AiProviderKind.PERPLEXITY ->
+                nutritionResearchResponseFormat()
+            requireWebSearch && config.kind == AiProviderKind.OPEN_ROUTER -> null
+            config.supportsJsonObjectResponseFormat() -> ResponseFormat()
+            else -> null
+        },
+        webSearchOptions = WebSearchOptions().takeIf {
+            requireWebSearch && config.kind == AiProviderKind.OPEN_AI
+        },
+        maxTokens = maxTokens.takeUnless { useCompletionTokens },
+        maxCompletionTokens = maxTokens.takeIf { useCompletionTokens },
+        provider = config.openRouterProviderPreferences(openRouterLimits),
+        // The level chosen in Settings wins over the low effort research asks for by itself.
+        reasoning = effectiveOpenRouterReasoning?.let { OpenRouterReasoning(effort = it) },
+        reasoningEffort = effectiveReasoningEffort,
+    ).also {
+        require(openRouterLimits == null || config.kind == AiProviderKind.OPEN_ROUTER) {
+            "OpenRouter request limits only apply to OpenRouter."
+        }
+        // OpenAI accepts web_search_options only on its search models and 400s otherwise.
+        require(
+            !requireWebSearch || config.kind != AiProviderKind.OPEN_AI ||
+                config.model.contains("search", ignoreCase = true),
+        ) {
+            "Configure Food research with Exa + OpenAI (recommended for GPT-6 Luna) or an OpenAI " +
+                "web-search model such as gpt-4o-search-preview, or use Perplexity/OpenRouter."
+        }
+        // Gemini on its own answers from what it already knows. Research has to cite pages, which is
+        // what the Exa half of Exa + Gemini is for.
+        require(!requireWebSearch || config.kind != AiProviderKind.GEMINI) {
+            "Configure Food research with Exa + Gemini, which searches the web. Google Gemini " +
+                "on its own cannot."
+        }
     }
 }
 

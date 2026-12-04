@@ -33,6 +33,9 @@ interface FoodLogDao {
     @Query("DELETE FROM food_logs WHERE id = :id")
     suspend fun deleteLogById(id: Long): Int
 
+    @Query("DELETE FROM food_logs WHERE id IN (:ids)")
+    suspend fun deleteLogsByIds(ids: List<Long>): Int
+
     @Query("SELECT * FROM food_logs WHERE id = :id LIMIT 1")
     suspend fun log(id: Long): FoodLogEntity?
 

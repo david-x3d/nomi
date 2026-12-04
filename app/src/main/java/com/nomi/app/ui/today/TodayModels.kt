@@ -1,5 +1,6 @@
 package com.nomi.app.ui.today
 
+import androidx.compose.runtime.Immutable
 import com.nomi.app.data.preferences.GoalsCardStyle
 import com.nomi.app.domain.Micronutrient
 import com.nomi.app.domain.PortionChangeValidator
@@ -117,6 +118,7 @@ fun parseLoggedAmount(text: String): Double? {
 
 private const val MAX_LOGGED_AMOUNT = 100_000.0
 
+@Immutable
 data class TodayFoodEntry(
     val id: Long,
     val name: String,
@@ -223,6 +225,7 @@ private fun TodayFoodEntry.editableName(): String? = name.trim().takeIf(String::
 
 private fun TodayFoodEntry.editableBrand(): String? = brand?.trim()?.takeIf(String::isNotBlank)
 
+@Immutable
 data class TodayUiState(
     val date: LocalDate = LocalDate.now(),
     val caloriesConsumed: Double = 0.0,

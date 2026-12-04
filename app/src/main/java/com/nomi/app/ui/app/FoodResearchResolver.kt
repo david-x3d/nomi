@@ -33,7 +33,8 @@ internal class FoodResearchResolver(
     ): FoodAnalysis? {
         recent.get(key)?.let { return cached("5-minute exact-input cache", it) }
         repository.cachedFoodResearch(key)?.let { return cached("21-day validated research cache", it) }
-        val localIntent = LocalFoodIntentParser.parseOrNull(text) ?: return null
+        val localIntent = LocalFoodIntentParser.parseOrNull(text)
+            ?.let(catalog::withKnownSpellings) ?: return null
         return catalog.cachedAnalysis(localIntent)?.let {
             usage?.recordLocalParse("FOOD_INTERPRETATION", "local-intent-parser")
             cached("per-100-g local food cache", it)
@@ -67,12 +68,32 @@ internal class FoodResearchResolver(
         } catch (error: Exception) {
             throw FoodInterpretationException(error)
         }
-        catalog.cachedAnalysis(intent)?.let { return cached("per-100-g local food cache", it) }
+        val partial = catalog.resolvePartial(intent)
+        partial.toCompleteAnalysisOrNull()?.let { return cached("per-100-g local food cache", it) }
         onResearch()
-        val analysis = research(intent)
+        val analysis = if (partial.resolvedByIndex.isEmpty()) {
+            research(intent)
+        } else {
+            // Partial local cache hit: reuse known foods immediately and research ONLY missing items.
+            usage?.recordCacheHit("FOOD_RESEARCH", "partial local food cache")
+            val missingItems = partial.unresolvedIndexes.map(partial.reconciledIntent.items::get)
+            val missingIntent = partial.reconciledIntent.copy(items = missingItems)
+            val researched = research(missingIntent)
+            val researchedByIndex = partial.unresolvedIndexes.mapIndexedNotNull { pos, originalIndex ->
+                researched.items.getOrNull(pos)?.let { originalIndex to it }
+            }.toMap()
+            val merged = partial.reconciledIntent.items.indices.map { idx ->
+                partial.resolvedByIndex[idx] ?: researchedByIndex.getValue(idx)
+            }
+            FoodAnalysis(
+                items = merged,
+                overallConfidence = listOfNotNull(1.0, researched.overallConfidence).minOrNull(),
+            )
+        }
         recent.put(key, analysis)
         if (menuDishes == null) repository.cacheFoodResearch(key, analysis)
-        analysis.items.forEach { item ->
+        analysis.items.forEachIndexed { index, item ->
+            if (index in partial.resolvedByIndex) return@forEachIndexed
             try {
                 catalog.cache(item)
             } catch (cancelled: CancellationException) {
@@ -84,7 +105,11 @@ internal class FoodResearchResolver(
         debug.recordRoute(
             route = NutritionRoute.NEW_RESEARCH,
             decision = NutritionRoute.Decision.DIRECT,
-            detail = "New food entry researched before saving",
+            detail = if (partial.resolvedByIndex.isEmpty()) {
+                "New food entry researched before saving"
+            } else {
+                "Partial local cache hit (${partial.resolvedByIndex.size}/${partial.reconciledIntent.items.size}); researched remaining items"
+            },
         )
         return analysis
     }

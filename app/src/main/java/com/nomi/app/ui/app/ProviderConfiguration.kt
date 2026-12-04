@@ -41,7 +41,9 @@ private fun ProviderSelection.resolvedEndpoint(): String {
         AiProviderKind.OPEN_ROUTER,
         AiProviderKind.EXA_OPEN_ROUTER,
         -> "https://openrouter.ai/api/v1"
-        AiProviderKind.OPEN_AI -> "https://api.openai.com/v1"
+        AiProviderKind.OPEN_AI,
+        AiProviderKind.EXA_OPEN_AI,
+        -> "https://api.openai.com/v1"
         AiProviderKind.EXA_GEMINI,
         AiProviderKind.GEMINI,
         -> GEMINI_API_ENDPOINT
@@ -95,6 +97,7 @@ internal fun String.toProviderKind(): AiProviderKind = when (lowercase(Locale.RO
     "openai" -> AiProviderKind.OPEN_AI
     "exa-gemini" -> AiProviderKind.EXA_GEMINI
     "exa-openrouter" -> AiProviderKind.EXA_OPEN_ROUTER
+    "exa-openai" -> AiProviderKind.EXA_OPEN_AI
     "gemini" -> AiProviderKind.GEMINI
     else -> AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE
 }
@@ -104,6 +107,7 @@ private fun AiProviderKind.toProviderId(): String = when (this) {
     AiProviderKind.OPEN_AI -> "openai"
     AiProviderKind.EXA_GEMINI -> "exa-gemini"
     AiProviderKind.EXA_OPEN_ROUTER -> "exa-openrouter"
+    AiProviderKind.EXA_OPEN_AI -> "exa-openai"
     AiProviderKind.GEMINI -> "gemini"
     AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE -> "custom"
 }
@@ -113,6 +117,7 @@ internal fun String.displayProviderName(): String = when (lowercase(Locale.ROOT)
     "openai" -> "OpenAI"
     "exa-gemini" -> "Exa + Gemini"
     "exa-openrouter" -> "Exa + OpenRouter"
+    "exa-openai" -> "Exa + OpenAI"
     "gemini" -> "Google Gemini"
     else -> "custom provider"
 }
@@ -130,7 +135,9 @@ internal val ProviderSelection.usesExaGemini: Boolean
 
 /** Research that retrieves through Exa, so it needs the Exa key beside its reading key. */
 internal val ProviderSelection.usesExaSearch: Boolean
-    get() = usesExaGemini || providerId.equals("exa-openrouter", ignoreCase = true)
+    get() = usesExaGemini ||
+        providerId.equals("exa-openrouter", ignoreCase = true) ||
+        providerId.equals("exa-openai", ignoreCase = true)
 
 /** The provider's public site, shown as the first "source" while its research is starting. */
 internal fun ProviderSelection.website(): String? = when (providerId.toProviderKind()) {
@@ -139,6 +146,7 @@ internal fun ProviderSelection.website(): String? = when (providerId.toProviderK
     AiProviderKind.OPEN_AI -> "https://openai.com"
     AiProviderKind.EXA_GEMINI,
     AiProviderKind.EXA_OPEN_ROUTER,
+    AiProviderKind.EXA_OPEN_AI,
     -> "https://exa.ai"
     AiProviderKind.GEMINI -> "https://ai.google.dev"
     AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE -> endpoint
@@ -166,6 +174,7 @@ private fun ProviderSelection.sharesCredentialWith(other: ProviderSelection): Bo
 private fun ProviderSelection.credentialAccount(): String = when {
     providerId.equals("gemini", ignoreCase = true) -> "exa-gemini"
     providerId.equals("exa-openrouter", ignoreCase = true) -> "openrouter"
+    providerId.equals("exa-openai", ignoreCase = true) -> "openai"
     else -> providerId
 }
 
