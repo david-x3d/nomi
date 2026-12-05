@@ -24,38 +24,33 @@ A fast nutrition journal for Android
 
 ## 📸 Screenshots
 
-<!--
-  Written as an explicit table with equal-width cells rather than a Markdown one. A Markdown
-  table sizes its columns from the text in them, and GitHub's mobile app then scales each image
-  to its own column, so the longer caption under one phone made the phone beside it render
-  smaller. Fixed cell widths keep all three at the same scale.
--->
 <table width="100%">
 <tr align="center">
-<td width="33%"><b>Today</b></td>
-<td width="33%"><b>Nutrition details</b></td>
-<td width="33%"><b>Settings</b></td>
-</tr>
-<tr align="center" valign="bottom">
-<td width="33%"><img src="docs/screenshots/today.png" width="230" alt="The Today page listing logged foods with their calories, and the calorie budget left for the day" /></td>
-<td width="33%"><img src="docs/screenshots/nutrition-details.jpg" width="230" alt="An entry's nutrition details showing macros, the nutrition source with the site Nomi mainly checked, a confidence ring, and the References section" /></td>
-<td width="33%"><img src="docs/screenshots/settings.png" width="230" alt="Settings showing profile, nutrition plan, micronutrients, theme, dynamic colors, and the language picker" /></td>
+<td width="50%"><b>Today</b></td>
+<td width="50%"><b>Nutrition details</b></td>
 </tr>
 <tr align="center" valign="top">
-<td width="33%">Write a meal in plain language; every food lands as its own row.</td>
-<td width="33%">Every number says where it came from and how sure Nomi is.</td>
-<td width="33%">Ten languages, custom targets, and your own AI providers.</td>
+<td width="50%"><img src="docs/screenshots/v3/today.webp" width="270" alt="Today shows logged foods, calorie counts, and a nutrition summary next to the Add food button." /></td>
+<td width="50%"><img src="docs/screenshots/v3/nutrition.webp" width="270" alt="Nutrition details for apple and almond butter, showing calories, macros, a confidence score, and the nutrition source." /></td>
+</tr>
+<tr align="center">
+<td width="50%"><b>Progress</b></td>
+<td width="50%"><b>Settings</b></td>
+</tr>
+<tr align="center" valign="top">
+<td width="50%"><img src="docs/screenshots/v3/progress.webp" width="270" alt="Progress shows a weight trend, goal weight, and logging streak." /></td>
+<td width="50%"><img src="docs/screenshots/v3/settings.webp" width="270" alt="Settings groups profile and goals, nutrition, AI providers, and appearance options." /></td>
 </tr>
 </table>
 
 ## ✨ Features
 
 - 🗣️ Log food with natural language by typing or on-device dictation.
-- 📷 Recognize meals and nutrition labels from photos. Estimate food weights using plate size, cutlery and other visible scale cues, then review and edit the grams before researching nutrition. Long-press the icon for photo or menu scan.
+- 📷 Recognize meals and nutrition labels from photos. Estimate food weights using plate size, cutlery and other visible scale cues, then review and edit the grams before researching nutrition. Open **Add food** to take a photo, scan a barcode, or scan a menu.
 - 🍽️ Scan full restaurant menus, search the extracted dishes, and select multiple items.
 - 🔎 Research branded products and restaurant meals using configurable AI providers.
 - ⚖️ Preserve explicit quantities and scale nutrition deterministically.
-- ✏️ Correct a logged amount with phrases such as “I ate 60 g less” without repeating online research.
+- 📝 Tap a food entry to view its nutrition details, edit the original text, or reuse it.
 - ⭐ Reuse recent foods, favorites, and saved meals.
 - 🕘 Reuse any past day: copy it whole, or pick the individual foods you want again to eat today or keep as a saved meal.
 - 📊 Track calories, macros, micronutrients, weight, goals, logging streak, and progress.
@@ -64,7 +59,7 @@ A fast nutrition journal for Android
 - 📤 Export a JSON diary of each day's foods, calories, protein and carbs, or a restoreable backup without API keys.
 - 📤 Send text or photos to Nomi from any app with the Android share sheet.
 - ⌚ Use Nomi on a Wear OS watch: see what is left today, dictate a meal, log favorites with a tap, and add a tile or a watch-face complication.
-- 📲 Share a day with another Nomi by holding the two phones together. Long-press a food, tick the foods to send, then tap the phones back to back. No pairing, no account, no server.
+- 📲 Share a day with another Nomi by holding the two phones together. Open **Share** from the food logging toolbar, select the foods to send, then tap the phones back to back. No pairing, no account, no server.
 
 ## Wisp background food logging
 

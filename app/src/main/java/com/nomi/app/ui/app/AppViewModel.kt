@@ -240,6 +240,7 @@ class AppViewModel(
                     is UpdateAvailability.Available -> decision.copy(
                         releaseUrl = release.releaseUrl,
                         summary = UpdateCheck.summarize(release.body),
+                        apkUrl = release.apkUrl,
                     )
                 }
             }.getOrDefault(UpdateAvailability.UpToDate)
