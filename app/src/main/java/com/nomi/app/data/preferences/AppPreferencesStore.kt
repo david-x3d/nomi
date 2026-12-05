@@ -24,6 +24,7 @@ interface AppPreferencesStore {
     suspend fun setLanguageTag(languageTag: String)
     suspend fun setUnits(weight: WeightUnitPreference, height: HeightUnitPreference)
     suspend fun setProvider(pipeline: ProviderPipeline, selection: ProviderSelection)
+    suspend fun setProviders(selections: Map<ProviderPipeline, ProviderSelection>)
     suspend fun setReminders(reminders: ReminderPreferences)
     suspend fun setMicronutrients(micronutrients: MicronutrientPreferences)
     suspend fun setOnboardingDraft(draft: PersistedOnboardingDraft?)
@@ -92,13 +93,15 @@ class DataStoreAppPreferencesStore(
         }
     }
 
-    override suspend fun setProvider(
-        pipeline: ProviderPipeline,
-        selection: ProviderSelection,
-    ) {
+    override suspend fun setProvider(pipeline: ProviderPipeline, selection: ProviderSelection) =
+        setProviders(mapOf(pipeline to selection))
+
+    override suspend fun setProviders(selections: Map<ProviderPipeline, ProviderSelection>) {
         dataStore.edit { values ->
-            values[Keys.provider(pipeline)] =
-                json.encodeToString(selection.withSupportedModel(pipeline))
+            for ((pipeline, selection) in selections) {
+                values[Keys.provider(pipeline)] =
+                    json.encodeToString(selection.withSupportedModel(pipeline))
+            }
         }
     }
 

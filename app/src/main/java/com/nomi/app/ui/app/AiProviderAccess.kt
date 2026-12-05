@@ -10,7 +10,9 @@ import com.nomi.app.ai.validation.FoodDisplayName
 import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.preferences.ProviderSelection
+import com.nomi.app.data.preferences.legacyProvider
 import com.nomi.app.data.preferences.providerSelection
+import com.nomi.app.data.preferences.recommendedProvider
 import com.nomi.app.data.remote.ai.CachedExaSearch
 import com.nomi.app.data.remote.ai.ExaGeminiNutritionProvider
 import com.nomi.app.data.remote.ai.ExaNutritionSearchGateway
@@ -298,6 +300,43 @@ internal class AiProviderAccess(
         save(research, researchDraft)
     }
 
+    suspend fun connectOnboardingProvider(provider: AiProviderKind, key: String, searchKey: String) {
+        require(provider == AiProviderKind.GEMINI || provider == AiProviderKind.OPEN_ROUTER)
+        val usesGemini = provider == AiProviderKind.GEMINI
+        val pipelines = listOf(
+            ProviderPipeline.FOOD_INTERPRETATION,
+            ProviderPipeline.FOOD_RESEARCH,
+            ProviderPipeline.PORTION_CHANGE,
+            ProviderPipeline.VISION,
+        )
+        val drafts = pipelines.associateWith { pipeline ->
+            val selection = if (usesGemini) pipeline.recommendedProvider() else pipeline.legacyProvider()
+            selection.keyFormDraft(pipeline)
+        }
+        val reading = ProviderPipeline.FOOD_INTERPRETATION
+        val research = ProviderPipeline.FOOD_RESEARCH
+        val readerDraft = drafts.getValue(reading).copy(apiKeyInput = key)
+        val researchDraft = drafts.getValue(research).copy(apiKeyInput = key, searchApiKeyInput = searchKey)
+        checking(AiKeyField.PRIMARY) { testConnection(reading, readerDraft) }
+        try {
+            testConnection(research, researchDraft)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            throw KeyCheckException(AiKeyField.SEARCH.takeIf { usesGemini && error.blamesCredential() }, error)
+        }
+
+        val selections = drafts.mapValues { (pipeline, draft) -> draft.toProviderSelection(pipeline) }
+        storeKeys(selections.getValue(research), researchDraft)
+        container.repository.appPreferencesStore.setProviders(selections)
+    }
+
+    suspend fun onboardingKeyPresence(provider: AiProviderKind): ProviderKeyPresence {
+        val pipeline = ProviderPipeline.FOOD_RESEARCH
+        val selection = if (provider == AiProviderKind.GEMINI) pipeline.recommendedProvider() else pipeline.legacyProvider()
+        return storedKeyPresence(pipeline, selection.keyFormDraft(pipeline))
+    }
+
     private suspend fun checking(field: AiKeyField, check: suspend () -> Unit) {
         try {
             check()
@@ -308,17 +347,17 @@ internal class AiProviderAccess(
         }
     }
 
-    private fun AppPreferences.keyFormDraft(pipeline: ProviderPipeline): AiProviderEditorState {
-        val selection = providerSelection(pipeline)
-        return AiProviderEditorState(
+    private fun AppPreferences.keyFormDraft(pipeline: ProviderPipeline): AiProviderEditorState =
+        providerSelection(pipeline).keyFormDraft(pipeline)
+
+    private fun ProviderSelection.keyFormDraft(pipeline: ProviderPipeline): AiProviderEditorState =
+        AiProviderEditorState(
             purpose = pipeline.displayName(),
-            provider = selection.providerId.toProviderKind(),
-            endpoint = runCatching { selection.toRuntimeConfig().endpoint }
-                .getOrElse { selection.endpoint.orEmpty() },
-            model = selection.model,
-            reasoning = com.nomi.app.ai.model.AiReasoningEffort.fromStored(selection.reasoningEffort),
+            provider = providerId.toProviderKind(),
+            endpoint = runCatching { toRuntimeConfig().endpoint }.getOrElse { endpoint.orEmpty() },
+            model = model,
+            reasoning = com.nomi.app.ai.model.AiReasoningEffort.fromStored(reasoningEffort),
         )
-    }
 
     /**
      * Whether keys are already stored for the provider a draft points at, so the editor can say
@@ -344,6 +383,11 @@ internal class AiProviderAccess(
             openRouterPreferredProvider = preferences.value.openRouterPreferredProvider,
         )
         val selection = draft.copy(endpoint = config.endpoint)
+        storeKeys(selection, state)
+        container.repository.appPreferencesStore.setProvider(pipeline, selection)
+    }
+
+    private suspend fun storeKeys(selection: ProviderSelection, state: AiProviderEditorState) {
         state.apiKeyInput.normalizedApiKeyCharsOrNull()?.let { chars ->
             try {
                 container.secretStore.put(secretId(selection), chars)
@@ -351,7 +395,7 @@ internal class AiProviderAccess(
                 chars.fill('\u0000')
             }
         }
-        if (config.kind.retrievesWithExa()) {
+        if (selection.usesExaSearch) {
             state.searchApiKeyInput.normalizedApiKeyCharsOrNull()?.let { chars ->
                 try {
                     container.secretStore.put(exaSecretId(), chars)
@@ -360,7 +404,6 @@ internal class AiProviderAccess(
                 }
             }
         }
-        container.repository.appPreferencesStore.setProvider(pipeline, selection)
     }
 
     /** Deletes the keys stored for the edited provider. False when there was nothing to delete. */

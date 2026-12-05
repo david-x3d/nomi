@@ -31,6 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nomi.app.ai.model.AiProviderKind
 import com.nomi.app.data.preferences.MicronutrientPreferences
 import com.nomi.app.domain.model.NutritionPlan
 import com.nomi.app.domain.model.OnboardingDraft
@@ -48,9 +52,10 @@ import com.nomi.app.ui.theme.nomiFadeMotionSpec
 import com.nomi.app.ui.theme.nomiPageMotionSpec
 import com.nomi.app.ui.theme.nomiProgressMotionSpec
 
-/** Checks and stores the Gemini and Exa keys, then reports back which field a failure is about. */
+/** Checks the selected provider and reports which credential field failed. */
 typealias ConnectAiKeys = (
-    geminiKey: String,
+    provider: AiProviderKind,
+    primaryKey: String,
     exaKey: String,
     onResult: (success: Boolean, message: String, failedField: AiKeyField?) -> Unit,
 ) -> Unit
@@ -61,9 +66,9 @@ fun OnboardingRoute(
     modifier: Modifier = Modifier,
     onDraftChanged: (OnboardingDraft) -> Unit = {},
     onMicronutrientsChanged: (MicronutrientPreferences) -> Unit = {},
-    geminiKeyStored: Boolean = false,
-    exaKeyStored: Boolean = false,
-    onConnectAiKeys: ConnectAiKeys = { _, _, _ -> },
+    initialAiProvider: AiProviderKind = AiProviderKind.GEMINI,
+    readAiKeyPresence: suspend (AiProviderKind) -> Pair<Boolean, Boolean> = { false to false },
+    onConnectAiKeys: ConnectAiKeys = { _, _, _, _ -> },
     viewModel: OnboardingViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -85,8 +90,8 @@ fun OnboardingRoute(
     OnboardingFlow(
         state = state,
         actions = viewModel,
-        geminiKeyStored = geminiKeyStored,
-        exaKeyStored = exaKeyStored,
+        initialAiProvider = initialAiProvider,
+        readAiKeyPresence = readAiKeyPresence,
         onConnectAiKeys = onConnectAiKeys,
         onComplete = {
             state.finalPlan?.let { plan -> onComplete(state.draft, plan) }
@@ -101,12 +106,13 @@ internal fun OnboardingFlow(
     actions: OnboardingActions,
     onComplete: () -> Unit,
     modifier: Modifier = Modifier,
-    geminiKeyStored: Boolean = false,
-    exaKeyStored: Boolean = false,
-    onConnectAiKeys: ConnectAiKeys = { _, _, _ -> },
+    initialAiProvider: AiProviderKind = AiProviderKind.GEMINI,
+    readAiKeyPresence: suspend (AiProviderKind) -> Pair<Boolean, Boolean> = { false to false },
+    onConnectAiKeys: ConnectAiKeys = { _, _, _, _ -> },
 ) {
     val spatialSpec = nomiPageMotionSpec<IntOffset>()
     val effectsSpec = nomiFadeMotionSpec<Float>()
+    var aiProvider by rememberSaveable(initialAiProvider) { mutableStateOf(initialAiProvider) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -152,8 +158,9 @@ internal fun OnboardingFlow(
                     OnboardingStep.PROGRESS_RATE -> ProgressRateScreen(state = state, actions = actions)
                     OnboardingStep.MICRONUTRIENTS -> MicronutrientsScreen(state = state, actions = actions)
                     OnboardingStep.AI_KEY -> AiKeyScreen(
-                        geminiKeyStored = geminiKeyStored,
-                        exaKeyStored = exaKeyStored,
+                        provider = aiProvider,
+                        onProviderChange = { aiProvider = it },
+                        readKeyPresence = readAiKeyPresence,
                         onConnectKeys = onConnectAiKeys,
                         onContinue = actions::goNext,
                     )

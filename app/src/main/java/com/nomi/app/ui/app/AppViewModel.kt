@@ -1485,8 +1485,29 @@ class AppViewModel(
         searchKey: String,
         onResult: (success: Boolean, message: String, failedField: AiKeyField?) -> Unit,
     ) {
+        checkAiKeys(onResult) { providers.connectKeys(key, searchKey) }
+    }
+
+    internal fun connectOnboardingAiKeys(
+        provider: AiProviderKind,
+        key: String,
+        searchKey: String,
+        onResult: (Boolean, String, AiKeyField?) -> Unit,
+    ) {
+        checkAiKeys(onResult) { providers.connectOnboardingProvider(provider, key, searchKey) }
+    }
+
+    internal suspend fun onboardingAiKeyPresence(provider: AiProviderKind): Pair<Boolean, Boolean> {
+        val presence = providers.onboardingKeyPresence(provider)
+        return presence.primary to presence.search
+    }
+
+    private fun checkAiKeys(
+        onResult: (Boolean, String, AiKeyField?) -> Unit,
+        connect: suspend () -> Unit,
+    ) {
         viewModelScope.launch {
-            runCatching { providers.connectKeys(key, searchKey) }
+            runCatching { connect() }
                 .onSuccess {
                     logging.clearCache()
                     providers.refreshKeyPresence()
