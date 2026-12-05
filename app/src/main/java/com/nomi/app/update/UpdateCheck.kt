@@ -101,6 +101,7 @@ sealed interface UpdateAvailability {
         val releaseUrl: String,
         /** A short plain-text summary, already stripped of Markdown; may be blank. */
         val summary: String,
+        val apkUrl: String? = null,
     ) : UpdateAvailability
 }
 

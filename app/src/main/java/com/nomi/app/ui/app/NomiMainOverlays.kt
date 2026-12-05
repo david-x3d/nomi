@@ -3,6 +3,8 @@ package com.nomi.app.ui.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Composable
@@ -13,12 +15,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.booleanResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nomi.app.BuildConfig
 import com.nomi.app.R
 import com.nomi.app.data.share.ShareReceiveFailure
 import com.nomi.app.ui.localization.fillTemplate
@@ -33,7 +37,11 @@ import com.nomi.app.ui.share.ShareReceivedDialog
 import com.nomi.app.ui.share.ShareReceivingDialog
 import com.nomi.app.ui.share.ShareSendingDialog
 import com.nomi.app.ui.update.UpdateAvailableDialog
+import com.nomi.app.update.NomiApkUpdater
 import com.nomi.app.update.UpdateAvailability
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 
 /*
@@ -140,12 +148,57 @@ internal fun UpdateDialogHost(viewModel: AppViewModel) {
             forcedUpdateDismissed = true
             viewModel.dismissUpdate()
         }
+        val apkUrl = available.apkUrl?.takeUnless { BuildConfig.DEBUG }
+        val updater = remember(context) { NomiApkUpdater(context) }
+        val scope = rememberCoroutineScope()
+        var downloadedPath by rememberSaveable(available.version) { mutableStateOf<String?>(null) }
+        var downloading by remember(available.version) { mutableStateOf(false) }
+        var failed by remember(available.version) { mutableStateOf(false) }
+
+        fun install(apk: File) {
+            try {
+                updater.openInstaller(apk)
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+
+        val requestPermission = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult(),
+        ) {
+            val apk = downloadedPath?.let(::File)
+            if (apk != null && updater.canInstall()) install(apk)
+        }
+
         UpdateAvailableDialog(
             availability = available,
-            onViewUpdate = {
-                dismiss()
-                context.openReleasePage(available.releaseUrl)
+            canDownload = apkUrl != null,
+            downloading = downloading,
+            failed = failed,
+            onConfirm = {
+                if (apkUrl == null) {
+                    dismiss()
+                    context.openReleasePage(available.releaseUrl)
+                } else if (!downloading) {
+                    failed = false
+                    downloading = true
+                    scope.launch {
+                        try {
+                            val apk = downloadedPath?.let(::File)?.takeIf(File::isFile)
+                                ?: updater.download(apkUrl, available.version)
+                            downloadedPath = apk.absolutePath
+                            if (updater.canInstall()) install(apk) else requestPermission.launch(updater.permissionIntent())
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            downloading = false
+                        }
+                    }
+                }
             },
+            onViewUpdate = { context.openReleasePage(available.releaseUrl) },
             onDismiss = dismiss,
         )
     }

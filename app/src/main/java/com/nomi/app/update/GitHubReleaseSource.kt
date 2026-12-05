@@ -9,6 +9,7 @@ import io.ktor.client.plugins.UserAgent
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -30,6 +31,7 @@ data class ReleaseSummary(
     val isDraft: Boolean,
     val isPreRelease: Boolean,
     val body: String,
+    val apkUrl: String? = null,
 )
 
 /**
@@ -57,6 +59,8 @@ class GitHubReleaseSource(
         } else {
             Json { ignoreUnknownKeys = true }.decodeFromString<GitHubRelease>(response.bodyAsText()).toSummary()
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         // Offline, DNS failure, TLS problem, malformed body, unexpected status: all of these are
         // simply "no update to show".
@@ -73,6 +77,11 @@ class GitHubReleaseSource(
             isDraft = draft,
             isPreRelease = prerelease,
             body = body.orEmpty(),
+            apkUrl = tagName?.let { tag ->
+                val assetName = "Nomi-$tag-release.apk"
+                val expectedUrl = "https://github.com/$repository/releases/download/$tag/$assetName"
+                assets.firstOrNull { it.name == assetName && it.downloadUrl == expectedUrl }?.downloadUrl
+            },
         )
     }
 
@@ -102,6 +111,13 @@ private data class GitHubRelease(
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     @SerialName("html_url") val htmlUrl: String? = null,
+    val assets: List<GitHubReleaseAsset> = emptyList(),
+)
+
+@Serializable
+private data class GitHubReleaseAsset(
+    val name: String? = null,
+    @SerialName("browser_download_url") val downloadUrl: String? = null,
 )
 
 const val DEFAULT_REPOSITORY = "david-x3d/nomi"
