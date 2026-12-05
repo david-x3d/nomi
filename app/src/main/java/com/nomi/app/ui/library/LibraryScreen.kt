@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -68,7 +69,8 @@ import com.nomi.app.ui.feedback.rememberNomiHaptics
 import com.nomi.app.ui.feedback.rememberNomiPressFeedback
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.theme.LocalPitchBlackSurfaces
-import com.nomi.app.ui.theme.nomiPageContainerColor
+import com.nomi.app.ui.settings.settingsPageColor
+import com.nomi.app.ui.settings.SettingsSubpageScaffold
 import kotlin.math.roundToInt
 
 enum class LibraryItemKind { RECENT, FAVORITE, SAVED_MEAL }
@@ -107,24 +109,11 @@ fun LibraryScreen(
         LibraryItemKind.FAVORITE -> state.favorites
         LibraryItemKind.SAVED_MEAL -> state.savedMeals
     }
-    val pageContainerColor = if (LocalPitchBlackSurfaces.current) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = pageContainerColor,
-        topBar = {
-            TopAppBar(
-                title = { Text(nomiString("Food library")) },
-                navigationIcon = { NomiTonalBackButton(onClick = onBack) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageContainerColor,
-                    scrolledContainerColor = pageContainerColor,
-                ),
-            )
-        },
+    val pageContainerColor = settingsPageColor()
+    SettingsSubpageScaffold(
+        title = nomiString("Food library"),
+        onBack = onBack,
+        modifier = modifier,
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -144,6 +133,10 @@ fun LibraryScreen(
                             selected = kind == selected,
                             onClick = { selected = kind },
                             label = { Text(kind.localizedLabel()) },
+                            shape = MaterialTheme.shapes.large,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
                             leadingIcon = { Icon(kind.icon, contentDescription = null) },
                         )
                     }

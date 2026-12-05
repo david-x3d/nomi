@@ -41,8 +41,6 @@ import com.nomi.app.domain.calculator.AdaptiveTdeeCalculator
 import com.nomi.app.domain.calculator.AdaptiveTdeeEstimate
 import com.nomi.app.domain.model.NutritionPlan
 import com.nomi.app.domain.model.OnboardingDraft
-import com.nomi.app.domain.usecase.FoodEditRouter
-import com.nomi.app.domain.usecase.NutritionRoute
 import com.nomi.app.ui.history.HistoryDay
 import com.nomi.app.ui.history.HistorySelection
 import com.nomi.app.ui.history.HistorySelectionAction
@@ -69,8 +67,6 @@ import com.nomi.app.ui.settings.SettingsUiState
 import com.nomi.app.ui.settings.ThemeMode
 import com.nomi.app.ui.settings.UnitSystem
 import com.nomi.app.ui.today.AddFoodMethod
-import com.nomi.app.ui.today.LoggedAmountEditError
-import com.nomi.app.ui.today.LoggedAmountEditUiState
 import com.nomi.app.ui.today.MealCategory
 import com.nomi.app.ui.today.TodayFoodEntry
 import com.nomi.app.ui.today.TodayUiState
@@ -120,6 +116,7 @@ sealed interface AppStartState {
 
 sealed interface AppEvent {
     data class Message(val text: String) : AppEvent
+    data class Confirmation(val text: String) : AppEvent
     data object FoodSaved : AppEvent
     data object OnboardingSaved : AppEvent
 }
@@ -548,14 +545,11 @@ class AppViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     val loggingState = logging.loggingState
-    val barcodeAmountState = logging.barcodeAmountState
+    val scanAmountState = logging.scanAmountState
     val menuScanState = logging.menuScanState
     val portionEditState = logging.portionEditState
     val editedEntryId = logging.editedEntryId
 
-    private val mutableLoggedAmountEditState = MutableStateFlow<LoggedAmountEditUiState?>(null)
-    val loggedAmountEditState = mutableLoggedAmountEditState.asStateFlow()
-    private var loggedAmountEditEntry: TodayFoodEntry? = null
     private val foodDeletions = FoodDeletionController(
         viewModelScope, repository::deleteLogsForUndo, repository::restoreDeletedLogs,
         onFailure = { error -> mutableEvents.emit(AppEvent.Message(error.safeAiMessage())) },
@@ -692,7 +686,6 @@ class AppViewModel(
     fun updateLoggingMealCategory(category: MealCategory) = logging.updateLoggingMealCategory(category)
     fun showManualLogging(prefillName: String = logging.lastLoggingText) = logging.showManualLogging(prefillName)
     fun updateManualDraft(value: ManualFoodDraft) = logging.updateManualDraft(value)
-    fun updatePreviewItem(index: Int, item: AnalyzedFoodItem) = logging.updatePreviewItem(index, item)
     fun beginMenuScan() = logging.beginMenuScan()
     fun updateMenuSearch(query: String) = logging.updateMenuSearch(query)
     fun scanMenuPage(bytes: ByteArray, mediaType: String) = logging.scanMenuPage(bytes, mediaType)
@@ -764,7 +757,7 @@ class AppViewModel(
     fun clearAiUsageHistory() {
         viewModelScope.launch {
             repository.clearAiUsageEvents()
-            mutableEvents.emit(AppEvent.Message(inUserLanguage("Usage history cleared.")))
+            mutableEvents.emit(AppEvent.Confirmation(inUserLanguage("Usage history cleared.")))
         }
     }
 
@@ -822,10 +815,8 @@ class AppViewModel(
     fun updatePhotoPlace(place: String) = logging.updatePhotoPlace(place)
     fun confirmPhotoDescription() = logging.confirmPhotoDescription()
     fun lookupBarcode(barcode: String) = logging.lookupBarcode(barcode)
-    fun updateBarcodeAmount(value: String) = logging.updateBarcodeAmount(value)
-    fun updateBarcodeUnit(unit: String) = logging.updateBarcodeUnit(unit)
-    fun confirmBarcodeAmount() = logging.confirmBarcodeAmount()
-    fun cancelBarcodeAmount() = logging.cancelBarcodeAmount()
+    fun updateScanAmount(value: String) = logging.updateScanAmount(value)
+    fun confirmScanAmount() = logging.confirmScanAmount()
     fun confirmLogging() = logging.confirmLogging()
 
     private suspend fun interpret(text: String) = logging.interpret(text)
@@ -872,6 +863,8 @@ class AppViewModel(
                         lastUsedAtEpochMillis = now,
                     ),
                 )
+            }.onSuccess {
+                mutableEvents.emit(AppEvent.Confirmation(inUserLanguage("Added to favorites")))
             }.onFailure {
                 mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't save that favorite.")))
             }
@@ -885,6 +878,8 @@ class AppViewModel(
                 val log = requireNotNull(repository.foodLog(id))
                 val foodId = requireNotNull(log.foodId) { "This entry has no reusable food" }
                 repository.unfavorite(foodId)
+            }.onSuccess {
+                mutableEvents.emit(AppEvent.Confirmation(inUserLanguage("Removed from favorites")))
             }.onFailure {
                 mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't remove that favorite.")))
             }
@@ -962,132 +957,6 @@ class AppViewModel(
         }
     }
 
-    fun startLoggedAmountEdit(entry: TodayFoodEntry) {
-        if (entry.id <= 0 || entry.amount <= 0.0) return
-        loggedAmountEditEntry = entry
-        mutableLoggedAmountEditState.value = LoggedAmountEditUiState(
-            entryId = entry.id,
-            name = entry.name,
-            originalUnit = entry.unit,
-            unit = entry.unit,
-            originalAmount = entry.amount,
-            originalCalories = entry.calories,
-            amountText = formatLoggedAmountInput(entry.amount),
-        )
-    }
-
-    fun updateLoggedAmountInput(text: String) {
-        mutableLoggedAmountEditState.value = mutableLoggedAmountEditState.value?.copy(
-            amountText = text.take(12),
-            interpretation = null,
-            error = null,
-        )
-    }
-
-    fun updateLoggedAmountCorrection(text: String) {
-        mutableLoggedAmountEditState.value = mutableLoggedAmountEditState.value?.copy(
-            correctionText = text.take(300),
-            interpretation = null,
-            error = null,
-        )
-    }
-
-    fun interpretLoggedAmountCorrection() {
-        val edit = mutableLoggedAmountEditState.value ?: return
-        val entry = loggedAmountEditEntry?.takeIf { it.id == edit.entryId } ?: run {
-            mutableLoggedAmountEditState.value = edit.copy(error = LoggedAmountEditError.ENTRY_GONE)
-            return
-        }
-        if (!edit.canInterpret) return
-        mutableLoggedAmountEditState.value = edit.copy(
-            isInterpreting = true,
-            interpretation = null,
-            error = null,
-        )
-        viewModelScope.launch {
-            runCatching {
-                editRouter().route(entry.toAmountEditItem(), edit.correctionText)
-            }.onSuccess { decision ->
-                val current = mutableLoggedAmountEditState.value
-                    ?.takeIf { it.entryId == edit.entryId } ?: return@onSuccess
-                when (decision) {
-                    is FoodEditRouter.Decision.Scale -> {
-                        val result = decision.result
-                        debug.recordRoute(
-                            route = NutritionRoute.PORTION_SCALE,
-                            decision = decision.decidedBy,
-                            detail = result.description,
-                            confidence = decision.classification?.confidence,
-                        )
-                        mutableLoggedAmountEditState.value = current.copy(
-                            unit = result.item.unit,
-                            amountText = formatLoggedAmountInput(result.item.quantity),
-                            interpretation = result.description,
-                            isInterpreting = false,
-                            error = null,
-                        )
-                    }
-                    is FoodEditRouter.Decision.Research -> {
-                        // Saved-amount corrections are never allowed to trigger food research.
-                        mutableLoggedAmountEditState.value = current.copy(
-                            isInterpreting = false,
-                            error = LoggedAmountEditError.INVALID_CORRECTION,
-                        )
-                    }
-                }
-            }.onFailure { error ->
-                if (error is CancellationException) throw error
-                mutableLoggedAmountEditState.value = mutableLoggedAmountEditState.value
-                    ?.takeIf { it.entryId == edit.entryId }
-                    ?.copy(
-                        isInterpreting = false,
-                        error = LoggedAmountEditError.INTERPRETATION_FAILED,
-                    )
-            }
-        }
-    }
-
-    fun dismissLoggedAmountEdit() {
-        loggedAmountEditEntry = null
-        mutableLoggedAmountEditState.value = null
-    }
-
-    fun applyLoggedAmountEdit() {
-        val edit = mutableLoggedAmountEditState.value ?: return
-        if (edit.isSaving) return
-        val amount = edit.parsedAmount ?: run {
-            mutableLoggedAmountEditState.value =
-                edit.copy(error = LoggedAmountEditError.INVALID_AMOUNT)
-            return
-        }
-        mutableLoggedAmountEditState.value = edit.copy(isSaving = true, error = null)
-        viewModelScope.launch {
-            runCatching {
-                repository.updateLoggedAmount(
-                    id = edit.entryId,
-                    newAmount = amount,
-                    newUnit = edit.unit,
-                    updatedAtEpochMillis = System.currentTimeMillis(),
-                )
-            }.onSuccess { updated ->
-                mutableLoggedAmountEditState.value = if (updated) {
-                    loggedAmountEditEntry = null
-                    null
-                } else {
-                    mutableLoggedAmountEditState.value?.copy(
-                        isSaving = false,
-                        error = LoggedAmountEditError.ENTRY_GONE,
-                    )
-                }
-            }.onFailure {
-                mutableLoggedAmountEditState.value = mutableLoggedAmountEditState.value?.copy(
-                    isSaving = false,
-                    error = LoggedAmountEditError.SAVE_FAILED,
-                )
-            }
-        }
-    }
-
     fun deleteFoodLogForUndo(entry: TodayFoodEntry) = foodDeletions.request(entry, selectedDate.value)
     fun undoDeletedFoodLog(id: Long) = foodDeletions.undo(id)
 
@@ -1117,7 +986,7 @@ class AppViewModel(
                     ),
                 )
             }.onSuccess {
-                mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi saved that meal.")))
+                mutableEvents.emit(AppEvent.Confirmation(inUserLanguage("Nomi saved that meal.")))
             }.onFailure {
                 mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't save that meal")))
             }
@@ -1142,7 +1011,7 @@ class AppViewModel(
                     targetZoneId = zoneId.id,
                 )
             }.onSuccess {
-                mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi added those foods to today.")))
+                mutableEvents.emit(AppEvent.Confirmation(inUserLanguage("Nomi added those foods to today.")))
             }.onFailure {
                 mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't add those foods to today.")))
             }
@@ -1184,7 +1053,7 @@ class AppViewModel(
             runCatching {
                 repository.copyDay(source.toString(), today.toString(), System.currentTimeMillis(), zoneId.id)
             }.onSuccess {
-                mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi copied that day to today.")))
+                mutableEvents.emit(AppEvent.Confirmation(inUserLanguage("Nomi copied that day to today.")))
             }.onFailure {
                 mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't copy that day.")))
             }
@@ -1218,7 +1087,8 @@ class AppViewModel(
                 WeightMirrorResult.FAILED -> mutableEvents.emit(
                     AppEvent.Message("Weight was saved in Nomi, but Health Connect sync failed."),
                 )
-                WeightMirrorResult.NOT_PERMITTED, WeightMirrorResult.SYNCED -> Unit
+                WeightMirrorResult.NOT_PERMITTED, WeightMirrorResult.SYNCED ->
+                    mutableEvents.emit(AppEvent.Confirmation(inUserLanguage("Weight saved")))
             }
         }
     }

@@ -216,16 +216,12 @@ fun BarcodeCaptureScreen(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = nomiString("Line up the product barcode"),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
+            BarcodeCaptureGuide()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 360.dp, max = 520.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(MaterialTheme.shapes.extraLarge)
                     .background(Color.Black)
                     .testTag("inline_barcode_camera"),
                 contentAlignment = Alignment.Center,
@@ -277,7 +273,7 @@ fun BarcodeCaptureScreen(
             OutlinedButton(onClick = onManualEntry, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.Keyboard, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
-                Text(nomiString("Enter manually"))
+                Text(nomiString("Enter food manually"))
             }
         }
         return
@@ -296,23 +292,13 @@ fun BarcodeCaptureScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = nomiString("Line up the product barcode"),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = nomiString("Nomi scans common EAN and UPC barcodes automatically. Nothing is captured until a code is visible."),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            BarcodeCaptureGuide()
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(MaterialTheme.shapes.extraLarge)
                     .background(Color.Black)
                     .testTag("barcode_camera_preview"),
                 contentAlignment = Alignment.Center,
@@ -344,7 +330,7 @@ fun BarcodeCaptureScreen(
                     !cameraAvailable -> ScannerPlaceholder(
                         icon = Icons.Outlined.NoPhotography,
                         title = nomiString("No camera found"),
-                        message = nomiString("Enter the barcode or food manually instead."),
+                        message = nomiString("Enter food manually"),
                     )
                     !cameraPermissionGranted -> ScannerPlaceholder(
                         icon = Icons.Outlined.QrCodeScanner,
@@ -416,10 +402,19 @@ fun BarcodeCaptureScreen(
             ) {
                 Icon(Icons.Outlined.Keyboard, contentDescription = null)
                 Spacer(Modifier.size(8.dp))
-                Text(nomiString("Enter manually"))
+                Text(nomiString("Enter food manually"))
             }
         }
     }
+}
+
+@Composable
+private fun BarcodeCaptureGuide() {
+    CaptureGuide(
+        title = nomiString("Line up the product barcode"),
+        message = nomiString("Nomi scans common EAN and UPC barcodes automatically. Nothing is captured until a code is visible."),
+        icon = Icons.Outlined.QrCodeScanner,
+    )
 }
 
 @Composable
@@ -459,7 +454,7 @@ private fun BarcodePreviewContent(
         !cameraAvailable -> ScannerPlaceholder(
             icon = Icons.Outlined.NoPhotography,
             title = nomiString("No camera found"),
-            message = nomiString("Enter the barcode or food manually instead."),
+            message = nomiString("Enter food manually"),
         )
         !cameraPermissionGranted -> ScannerPlaceholder(
             icon = Icons.Outlined.QrCodeScanner,

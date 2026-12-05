@@ -26,8 +26,8 @@ internal fun TodayEntryRow(
     onDeleteFood: (TodayFoodEntry) -> Unit,
     onDuplicateFood: (Long) -> Unit,
     onFavoriteFood: (Long) -> Unit,
-    onEditFoodAmount: (TodayFoodEntry) -> Unit,
     onUndoDeleteFood: (Long) -> Unit,
+    onRevealFinished: () -> Unit,
 ) {
     val haptics = rememberNomiHaptics()
     val pending = deletion
@@ -49,6 +49,7 @@ internal fun TodayEntryRow(
         )
         pending == null -> SwipeToDeleteFoodRow(
             entry = entry,
+            onRevealFinished = onRevealFinished,
             onOpenDetails = {
                 haptics.selected()
                 onFoodClick(entry.id)
@@ -64,7 +65,6 @@ internal fun TodayEntryRow(
             },
             onDuplicate = { onDuplicateFood(entry.id) },
             onFavorite = { onFavoriteFood(entry.id) },
-            onEditAmount = { onEditFoodAmount(entry) },
         )
         pending.isRestoring -> RestoringFoodRow(entry)
         else -> InlineDeletedFoodRow(

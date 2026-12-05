@@ -39,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
@@ -68,13 +69,14 @@ import androidx.compose.ui.unit.dp
 import com.nomi.app.domain.UnitFormatter
 import com.nomi.app.ui.components.ExpressiveBadgeStyle
 import com.nomi.app.ui.components.NomiCard
+import com.nomi.app.ui.components.NomiTonalBackButton
 import com.nomi.app.ui.components.NomiExpressiveBadge
 import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.theme.nomiFadeMotionSpec
 import com.nomi.app.ui.theme.nomiLayoutMotionSpec
-import com.nomi.app.ui.theme.nomiPageContainerColor
+import com.nomi.app.ui.settings.settingsPageColor
 import com.nomi.app.ui.theme.nomiPageMotionSpec
 import com.nomi.app.ui.theme.nomiProgressMotionSpec
 import com.nomi.app.ui.today.formatted
@@ -92,14 +94,12 @@ fun ProgressScreen(
     onApplyAdaptiveCheckIn: (AdaptiveTdeeEstimate.Ready) -> Unit = {},
     onDismissAdaptiveCheckIn: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     // The title collapses into the bar as you read down, which is what gives a Material screen
     // its sense of depth without adding a single element to it.
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val pageContainerColor = nomiPageContainerColor(
-        accent = MaterialTheme.colorScheme.secondaryContainer,
-        strength = 0.09f,
-    )
+    val pageContainerColor = settingsPageColor()
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -107,6 +107,7 @@ fun ProgressScreen(
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(nomiString("Progress")) },
+                navigationIcon = { if (onBack != null) NomiTonalBackButton(onClick = onBack) },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = pageContainerColor,
@@ -131,9 +132,19 @@ fun ProgressScreen(
                             selected = range == state.range,
                             onClick = { onRangeChanged(range) },
                             label = { Text(range.label()) },
+                            shape = MaterialTheme.shapes.large,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
                         )
                     }
                 }
+            }
+            item(key = "weight") {
+                WeightSection(state, metric, onAddWeight, Modifier.padding(horizontal = 16.dp))
+            }
+            item(key = "streak") {
+                StreakCard(state, Modifier.padding(horizontal = 16.dp))
             }
             item(key = "progress-range-content") {
                 AnimatedContent(
@@ -156,15 +167,6 @@ fun ProgressScreen(
                     label = "Progress range",
                 ) { animatedState ->
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        // The streak is not filtered by the range, so it sits above everything the
-                        // range controls and answers "how am I doing" before "over what window".
-                        StreakCard(animatedState, Modifier.padding(horizontal = 16.dp))
-                        WeightSection(
-                            state = animatedState,
-                            metric = metric,
-                            onAddWeight = onAddWeight,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
                         animatedState.adaptiveTdee?.let { estimate ->
                             AdaptiveTdeeCard(
                                 estimate = estimate,
@@ -223,7 +225,8 @@ private fun StreakCard(state: ProgressUiState, modifier: Modifier = Modifier) {
     val milestone = state.milestone
     NomiCard(
         modifier = modifier.animateContentSize(animationSpec = nomiLayoutMotionSpec()),
-        spacing = 20.dp,
+        contentPadding = PaddingValues(16.dp),
+        spacing = 12.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -283,7 +286,7 @@ private fun StreakCard(state: ProgressUiState, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            StreakCycleRing(cycleDay = milestone.cycleDay)
+            StreakCycleRing(cycleDay = milestone.cycleDay, diameter = 84.dp, strokeWidth = 6.dp)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
@@ -297,17 +300,12 @@ private fun StreakCard(state: ProgressUiState, modifier: Modifier = Modifier) {
                 emphasized = true,
             )
             ProgressStat(
-                label = nomiString("Next milestone"),
-                value = nomiFormat("{0} days", milestone.nextMilestoneDays),
+                label = nomiString("Longest streak"),
+                value = nomiFormat("{0} days", maxOf(state.longestStreakDays, milestone.streakDays)),
                 modifier = Modifier.weight(1f),
                 alignment = TextAlign.End,
             )
         }
-        ProgressStat(
-            label = nomiString("Longest streak"),
-            value = nomiFormat("{0} days", maxOf(state.longestStreakDays, milestone.streakDays)),
-            modifier = Modifier.fillMaxWidth(),
-        )
         MilestoneTrail(
             milestones = milestoneTrail(milestone.streakDays),
             streakDays = milestone.streakDays,
@@ -345,6 +343,9 @@ private fun WeightSection(
         modifier = modifier.animateContentSize(
             animationSpec = nomiLayoutMotionSpec(),
         ),
+        contentPadding = PaddingValues(16.dp),
+        spacing = 12.dp,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

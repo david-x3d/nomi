@@ -1,6 +1,9 @@
 package com.nomi.app.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.ListItem
@@ -107,6 +111,7 @@ internal fun SettingsSubpageScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     bottomBar: @Composable () -> Unit = {},
+    backButtonModifier: Modifier = Modifier,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val pageColor = settingsPageColor()
@@ -114,21 +119,27 @@ internal fun SettingsSubpageScaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = pageColor,
         topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    FilledTonalIconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = nomiString("Back"),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageColor,
-                    scrolledContainerColor = pageColor,
-                ),
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(title, modifier = Modifier.semantics { heading() }) },
+                    navigationIcon = {
+                        FilledTonalIconButton(
+                            onClick = onBack,
+                            modifier = Modifier.padding(start = 8.dp).then(backButtonModifier),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = nomiString("Back"),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = pageColor,
+                        scrolledContainerColor = pageColor,
+                    ),
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+            }
         },
         bottomBar = bottomBar,
         content = content,
@@ -136,15 +147,22 @@ internal fun SettingsSubpageScaffold(
 }
 
 @Composable
-internal fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .padding(start = 36.dp, end = 24.dp, top = 22.dp, bottom = 8.dp)
-            .semantics { heading() },
-    )
+internal fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        HorizontalDivider(modifier = Modifier.weight(1f))
+    }
 }
 
 @Composable
@@ -156,6 +174,7 @@ internal fun SettingsLink(
     enabled: Boolean = true,
     iconColor: Color = Color.Unspecified,
     supportingColor: Color = Color.Unspecified,
+    status: String? = null,
 ) {
     SettingSurface(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 3.dp),
@@ -164,7 +183,14 @@ internal fun SettingsLink(
     ) {
         ListItem(
             headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
-            supportingContent = { Text(supporting, color = supportingColor) },
+            supportingContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(supporting, color = if (status == null) supportingColor else Color.Unspecified)
+                    if (status != null) {
+                        Text(status, style = MaterialTheme.typography.labelMedium, color = supportingColor)
+                    }
+                }
+            },
             leadingContent = { SettingsIconTile(iconColor.orPrimary(), icon) },
             trailingContent = {
                 Icon(
@@ -226,12 +252,13 @@ internal fun SettingsInfo(
 @Composable
 internal fun SettingsCard(
     modifier: Modifier = Modifier,
+    containerColor: Color = settingsTileColor(),
     content: @Composable () -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 3.dp),
         shape = LocalSettingsTileShape.current,
-        color = settingsTileColor(),
+        color = containerColor,
         border = nomiCardBorder(),
         content = content,
     )

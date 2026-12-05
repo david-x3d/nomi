@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -296,7 +296,7 @@ private fun QueuedOfflineCard(
                 }
                 IconButton(onClick = { onEdit(entry) }) {
                     Icon(
-                        Icons.Default.Edit,
+                        Icons.Default.Notes,
                         contentDescription = nomiString("Edit"),
                         modifier = Modifier.size(18.dp),
                     )

@@ -28,6 +28,18 @@ class BarcodeAmountSupportTest {
     }
 
     @Test
+    fun `scan without a package serving retains the source quantity and unit`() {
+        assertEquals(
+            BarcodeAmountSuggestion("1", "serving"),
+            BarcodeAmountSupport.initialSuggestion(null, "serving", 1.0),
+        )
+        assertEquals(
+            BarcodeAmountSuggestion("1.5", "tbsp"),
+            BarcodeAmountSupport.initialSuggestion("unreadable", "tablespoons", 1.5),
+        )
+    }
+
+    @Test
     fun `volume and mass expose only compatible units`() {
         assertEquals(listOf("ml", "cl", "l", "fl oz", "tbsp", "tsp"), BarcodeAmountSupport.compatibleUnits("ml"))
         assertEquals(listOf("g", "mg", "kg", "oz"), BarcodeAmountSupport.compatibleUnits("g"))

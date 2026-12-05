@@ -60,7 +60,6 @@ internal class FoodLoggingCoordinator(
         writeRows = repository::saveLoggingRows,
     )
 
-    val barcodeAmountState = draft.mutableBarcodeAmountState.asStateFlow()
     val lastLoggingText get() = draft.lastLoggingText
     private var pendingMenuDishes: List<MenuDish> = emptyList()
     private var pendingMenuLoggingText: String? = null
@@ -76,7 +75,6 @@ internal class FoodLoggingCoordinator(
         draft.mutableEditedEntryId.value = null
         pendingMenuDishes = emptyList()
         pendingMenuLoggingText = null
-        draft.mutableBarcodeAmountState.value = null
         val category = defaultMealCategory()
         draft.mutableLoggingState.value = when (method) {
             AddFoodMethod.TYPE, AddFoodMethod.VOICE -> FoodLoggingUiState.Input(initialText, category)
@@ -111,7 +109,6 @@ internal class FoodLoggingCoordinator(
         cancelAnalysis()
         pendingMenuDishes = emptyList()
         pendingMenuLoggingText = null
-        draft.mutableBarcodeAmountState.value = null
         draft.lastLoggingText = ""
         draft.destination = null
         dismissPortionEdit()
@@ -133,7 +130,6 @@ internal class FoodLoggingCoordinator(
         dismissPortionEdit()
         pendingMenuDishes = emptyList()
         pendingMenuLoggingText = null
-        draft.mutableBarcodeAmountState.value = null
         draft.destination = destination()
         val text = entry.reeditableText()
         draft.lastLoggingText = text
@@ -153,7 +149,6 @@ internal class FoodLoggingCoordinator(
     fun showManualLogging(prefillName: String = draft.lastLoggingText) {
         cancelAnalysis()
         dismissPortionEdit()
-        draft.mutableBarcodeAmountState.value = null
         val category = when (val current = draft.mutableLoggingState.value) {
             is FoodLoggingUiState.Input -> current.mealCategory
             is FoodLoggingUiState.Preview -> current.mealCategory
@@ -166,15 +161,6 @@ internal class FoodLoggingCoordinator(
 
     fun updateManualDraft(value: ManualFoodDraft) {
         draft.mutableLoggingState.value = FoodLoggingUiState.Manual(value)
-    }
-
-    fun updatePreviewItem(index: Int, item: AnalyzedFoodItem) {
-        val current = draft.mutableLoggingState.value as? FoodLoggingUiState.Preview ?: return
-        if (index !in current.analysis.items.indices) return
-        val updated = current.analysis.items.toMutableList().apply { this[index] = item }
-        draft.mutableLoggingState.value = current.copy(
-            analysis = current.analysis.copy(items = updated),
-        )
     }
 
     private val menu = MenuScanController(providers, scope, inUserLanguage) { dishes, text ->
@@ -326,7 +312,7 @@ internal class FoodLoggingCoordinator(
             },
             afterSave = {
                 scope.launch {
-                    delay(1_600L)
+                    delay(2_400L)
                     recentlySavedInputs.update { it - context.groupId }
                 }
             },
@@ -364,7 +350,6 @@ internal class FoodLoggingCoordinator(
                     draft.lastLoggingText = ""
                     draft.destination = null
                     dismissPortionEdit()
-                    draft.mutableBarcodeAmountState.value = null
                     draft.mutableLoggingState.value = FoodLoggingUiState.Input("", defaultMealCategory())
                 }
                 afterSave()
@@ -389,29 +374,53 @@ internal class FoodLoggingCoordinator(
 
     private val capture = CaptureLoggingController(
         draft, requests, repository, foodCatalog, providers, debug, preferences,
-        defaultMealCategory, currentLanguage, inUserLanguage, findBarcodeProduct,
+        defaultMealCategory, currentLanguage, findBarcodeProduct,
         startCapture = {
             dismissPortionEdit()
             draft.destination = destination()
             draft.mutableEditedEntryId.value = null
-            draft.mutableBarcodeAmountState.value = null
             beginRequest()
         },
         beginRequest = ::beginRequest,
         interpret = ::interpret,
         researchNutrition = ::researchNutrition,
-        dismissLoggingDraft = ::dismissLoggingDraft,
+        saveScannedFood = ::saveScannedFood,
     )
+
+    private fun saveScannedFood(
+        request: LoggingRequest,
+        item: AnalyzedFoodItem,
+        category: MealCategory,
+        description: String,
+    ) {
+        val context = saveContext(description, request)
+        val revision = requests.revision
+        saveDraft(
+            revision = revision,
+            originalText = description,
+            write = { saver.saveAnalysis(FoodAnalysis(items = listOf(item)), category, context) },
+            onFailure = { error ->
+                if (requests.revision == revision) {
+                    draft.mutableLoggingState.value = FoodLoggingUiState.Error(
+                        error.safeAiMessage(),
+                        canRetry = false,
+                        originalText = description,
+                    )
+                }
+            },
+        )
+    }
+
+    val scanAmountState get() = capture.scanAmount
+    fun updateScanAmount(value: String) = capture.updateScanAmount(value)
+    fun confirmScanAmount() = capture.confirmScanAmount()
+
     fun analyzeNutritionLabel(bytes: ByteArray, mediaType: String) = capture.analyzeNutritionLabel(bytes, mediaType)
     fun analyzePhoto(bytes: ByteArray, mediaType: String) = capture.analyzePhoto(bytes, mediaType)
     fun updatePhotoDescription(description: String) = capture.updatePhotoDescription(description)
     fun updatePhotoPlace(place: String) = capture.updatePhotoPlace(place)
     fun confirmPhotoDescription() = capture.confirmPhotoDescription()
     fun lookupBarcode(barcode: String) = capture.lookupBarcode(barcode)
-    fun updateBarcodeAmount(value: String) = capture.updateBarcodeAmount(value)
-    fun updateBarcodeUnit(unit: String) = capture.updateBarcodeUnit(unit)
-    fun confirmBarcodeAmount() = capture.confirmBarcodeAmount()
-    fun cancelBarcodeAmount() = capture.cancelBarcodeAmount()
 
     fun confirmLogging() {
         val current = draft.mutableLoggingState.value
@@ -438,11 +447,15 @@ internal class FoodLoggingCoordinator(
         )
     }
 
-    private fun beginRequest() = requests.begin(
-        draft.destination ?: destination(), draft.mutableEditedEntryId.value,
-    )
+    private fun beginRequest(): LoggingRequest {
+        capture.clearScanAmount()
+        return requests.begin(draft.destination ?: destination(), draft.mutableEditedEntryId.value)
+    }
 
-    private fun cancelAnalysis() = requests.cancel()
+    private fun cancelAnalysis() {
+        capture.clearScanAmount()
+        requests.cancel()
+    }
 
     private suspend fun researchNutrition(intent: ParsedFoodIntent, request: LoggingRequest): FoodAnalysis =
         providers.researchNutrition(intent) { urls ->

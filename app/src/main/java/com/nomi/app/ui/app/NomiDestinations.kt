@@ -41,7 +41,6 @@ import com.nomi.app.ui.settings.AiKeyEntryState
 import com.nomi.app.ui.settings.AiKeyField
 import com.nomi.app.ui.settings.AiSettingsScreen
 import com.nomi.app.ui.settings.AiUsageScreen
-import com.nomi.app.ui.today.AddFoodMethod
 import kotlin.math.roundToInt
 
 /**
@@ -54,9 +53,12 @@ internal fun NavGraphBuilder.captureDestinations(
     viewModel: AppViewModel,
     images: MealImageLoader,
 ) {
-    fun typeInstead() {
-        viewModel.beginLogging(AddFoodMethod.TYPE)
-        navController.popBackStack(Routes.HOME, inclusive = false)
+    fun enterFoodManually() {
+        viewModel.showManualLogging(prefillName = "")
+        navController.navigate(Routes.LOGGING) {
+            popUpTo(Routes.HOME)
+            launchSingleTop = true
+        }
     }
 
     composable(Routes.PHOTO) {
@@ -71,7 +73,7 @@ internal fun NavGraphBuilder.captureDestinations(
                     navController.popBackStack(Routes.HOME, inclusive = false)
                 }
             },
-            onManualEntry = ::typeInstead,
+            onManualEntry = ::enterFoodManually,
         )
     }
 
@@ -82,12 +84,10 @@ internal fun NavGraphBuilder.captureDestinations(
             onPhotoSelected = { uri, _ ->
                 images.load(uri) { prepared ->
                     viewModel.analyzeNutritionLabel(prepared.bytes, prepared.mediaType)
-                    // A label ends where a scanned barcode ends: in the amount sheet, because
-                    // a printed table never says how much was eaten.
                     navController.popBackStack(Routes.HOME, inclusive = false)
                 }
             },
-            onManualEntry = ::typeInstead,
+            onManualEntry = ::enterFoodManually,
         )
     }
 
@@ -103,7 +103,7 @@ internal fun NavGraphBuilder.captureDestinations(
                     }
                 }
             },
-            onManualEntry = ::typeInstead,
+            onManualEntry = ::enterFoodManually,
         )
     }
 
@@ -135,7 +135,7 @@ internal fun NavGraphBuilder.captureDestinations(
                 viewModel.lookupBarcode(barcode)
                 navController.popBackStack(Routes.HOME, inclusive = false)
             },
-            onManualEntry = ::typeInstead,
+            onManualEntry = ::enterFoodManually,
         )
     }
 }
@@ -207,7 +207,6 @@ internal fun NavGraphBuilder.detailDestinations(
             onDuplicate = viewModel::duplicateFoodLog,
             onFavorite = viewModel::favoriteFoodLog,
             onDelete = viewModel::deleteFoodLog,
-            onEditAmount = viewModel::startLoggedAmountEdit,
         )
     }
 

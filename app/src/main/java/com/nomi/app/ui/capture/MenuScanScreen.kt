@@ -7,7 +7,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -27,15 +30,14 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -127,25 +130,23 @@ fun MenuScanScreen(
         dish.category?.trim()?.takeIf(String::isNotBlank)
             ?: defaultCategory
     }
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(nomiString("Scan menu"), fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(nomiString("Cancel"))
-                    }
-                },
-                actions = {
-                    TextButton(
+    CaptureScaffold(
+        title = nomiString("Scan menu"),
+        onBack = { if (showPageCamera) showPageCamera = false else onBack() },
+        modifier = modifier,
+        bottomBar = {
+            if (state.selectedDishKeys.isNotEmpty() && !showPageCamera) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Button(
                         onClick = onAddSelected,
-                        enabled = state.selectedDishKeys.isNotEmpty() && !state.isProcessing,
+                        enabled = !state.isProcessing,
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 52.dp),
                     ) {
                         Text("${nomiString("Add")} (${state.selectedDishKeys.size})")
                     }
-                },
-            )
+                }
+            }
         },
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -204,17 +205,15 @@ fun MenuScanScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        state.restaurantName?.takeIf(String::isNotBlank)?.let { restaurant ->
-                            Text(restaurant, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            nomiFormat(
+                        CaptureGuide(
+                            title = state.restaurantName?.takeIf(String::isNotBlank) ?: defaultCategory,
+                            message = nomiFormat(
                                 "{0} of {1} dishes \u00b7 {2} page(s)",
                                 filtered.size,
                                 state.items.size,
                                 state.pageCount,
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            icon = Icons.Default.RestaurantMenu,
                         )
                         NomiTextField(
                             value = state.query,
@@ -292,14 +291,19 @@ fun MenuScanScreen(
 @Composable
 private fun MenuDishCard(dish: MenuDish, selected: Boolean, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() }),
         shape = nomiCardShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+            else MaterialTheme.colorScheme.onSurface,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = dish.number?.takeIf(String::isNotBlank)?.let { number ->
                 {
                     Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {

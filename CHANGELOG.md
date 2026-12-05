@@ -1,3 +1,9 @@
+## 3.0
+
+- Redesigned Today, Progress, Settings, food details, and capture flows with Material 3 Expressive.
+- Added a glyph-only animated summary reveal, a compact scan amount prompt, and toast and haptic confirmations.
+- Combined the redesign with the GPT-6 Luna and Exa performance update, including faster lookup, local parsing, cache reuse, and background processing.
+
 ## 2.14.4
 
 - **Consistent meal processing cards:** Editing an existing food entry now uses the same Material 3 Expressive processing card as new entries, while retaining text editing, cancellation, and research sources. The background-processing hint is shown only for queued entries.

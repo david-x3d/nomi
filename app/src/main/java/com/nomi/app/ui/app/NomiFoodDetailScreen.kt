@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
@@ -85,8 +85,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
 import com.nomi.app.domain.Micronutrient
 import com.nomi.app.ui.components.NomiIcons
-import com.nomi.app.ui.components.NomiSheet
-import com.nomi.app.ui.components.NomiSheetHeader
 import com.nomi.app.ui.components.NomiTonalBackButton
 import com.nomi.app.ui.components.WebsiteFavicon
 import com.nomi.app.ui.components.WebsiteFaviconUrl
@@ -102,6 +100,8 @@ import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiMessage
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.profile.localizedName
+import com.nomi.app.ui.settings.settingsPageColor
+import com.nomi.app.ui.today.FoodActionSheet
 import com.nomi.app.ui.today.MealCategory
 import com.nomi.app.ui.today.TodayFoodEntry
 import java.time.format.DateTimeFormatter
@@ -118,14 +118,13 @@ fun NomiFoodDetailScreen(
     onFavorite: (Long) -> Unit,
     onDuplicate: (Long) -> Unit,
     onDelete: (Long) -> Unit,
-    onEditAmount: (TodayFoodEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = settingsPageColor(),
         topBar = {
             TopAppBar(
                 title = {
@@ -143,15 +142,6 @@ fun NomiFoodDetailScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = { entry?.let(onEditAmount) },
-                        enabled = entry != null && entry.groupItems.isEmpty(),
-                    ) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = nomiString("Correct the eaten amount"),
-                        )
-                    }
                     // The overflow raises a sheet, not a menu: the actions need a line of
                     // explanation each, which a menu row has no room for.
                     IconButton(
@@ -164,7 +154,7 @@ fun NomiFoodDetailScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = settingsPageColor()),
             )
         },
     ) { innerPadding ->
@@ -174,13 +164,7 @@ fun NomiFoodDetailScreen(
             NutritionContent(
                 entry = entry,
                 enabledMicronutrients = enabledMicronutrients,
-                onEditAmount = { onEditAmount(entry) },
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    top = innerPadding.calculateTopPadding() + 8.dp,
-                    end = 20.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 40.dp,
-                ),
+                modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             )
         }
     }
@@ -189,10 +173,6 @@ fun NomiFoodDetailScreen(
         FoodEntryActionsSheet(
             entry = entry,
             onDismiss = { menuExpanded = false },
-            onEditAmount = {
-                menuExpanded = false
-                onEditAmount(entry)
-            },
             onFavorite = {
                 menuExpanded = false
                 onFavorite(entry.id)
@@ -214,58 +194,39 @@ fun NomiFoodDetailScreen(
 private fun FoodEntryActionsSheet(
     entry: TodayFoodEntry,
     onDismiss: () -> Unit,
-    onEditAmount: () -> Unit,
     onFavorite: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    NomiSheet(onDismissRequest = onDismiss) {
-        NomiSheetHeader(
-            title = nomiString("Entry actions"),
-            subtitle = entry.name,
-            icon = Icons.Default.Restaurant,
+    FoodActionSheet(
+        title = entry.name,
+        icon = Icons.Default.Restaurant,
+        onDismiss = onDismiss,
+    ) {
+        FoodEntryActionRow(
+            icon = Icons.Default.Favorite,
+            title = nomiString("Add to favorites"),
+            description = if (entry.foodId != null) {
+                nomiString("Keep this food ready for faster logging")
+            } else {
+                nomiString("Available after this food is saved to your library")
+            },
+            enabled = entry.foodId != null,
+            onClick = onFavorite,
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FoodEntryActionRow(
-                icon = Icons.Default.Edit,
-                title = nomiString("Change amount"),
-                description = nomiString("Recalculate this entry if you ate more or less"),
-                onClick = onEditAmount,
-            )
-            FoodEntryActionRow(
-                icon = Icons.Default.Favorite,
-                title = nomiString("Add to favorites"),
-                description = if (entry.foodId != null) {
-                    nomiString("Keep this food ready for faster logging")
-                } else {
-                    nomiString("Available after this food is saved to your library")
-                },
-                enabled = entry.foodId != null,
-                onClick = onFavorite,
-            )
-            FoodEntryActionRow(
-                icon = Icons.Default.ContentCopy,
-                title = nomiString("Duplicate entry"),
-                description = nomiString("Add another copy to this day"),
-                onClick = onDuplicate,
-            )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            FoodEntryActionRow(
-                icon = Icons.Default.Delete,
-                title = nomiString("Delete entry"),
-                description = nomiString("Remove it from this day"),
-                destructive = true,
-                onClick = onDelete,
-            )
-        }
+        FoodEntryActionRow(
+            icon = Icons.Default.ContentCopy,
+            title = nomiString("Duplicate entry"),
+            description = nomiString("Add another copy to this day"),
+            onClick = onDuplicate,
+        )
+        FoodEntryActionRow(
+            icon = Icons.Default.Delete,
+            title = nomiString("Delete entry"),
+            description = nomiString("Remove it from this day"),
+            destructive = true,
+            onClick = onDelete,
+        )
     }
 }
 
@@ -394,18 +355,13 @@ private fun detailTileColor(): Color =
 private fun NutritionContent(
     entry: TodayFoodEntry,
     enabledMicronutrients: List<Micronutrient>,
-    onEditAmount: () -> Unit,
-    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
 ) {
-    val pageColor = if (LocalPitchBlackSurfaces.current) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
+    val pageColor = settingsPageColor()
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(pageColor),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = modifier.fillMaxSize().background(pageColor),
+        contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "heading") {
             EntryHeading(entry)
@@ -416,6 +372,9 @@ private fun NutritionContent(
                 enabledMicronutrients = enabledMicronutrients,
             )
         }
+        item(key = "explanation") {
+            EstimateExplanationCard(entry)
+        }
         item(key = "items") {
             ItemAndSourceCard(
                 entry = entry,
@@ -424,9 +383,6 @@ private fun NutritionContent(
         }
         item(key = "calorie-origin") {
             CalorieOriginSection(entry = entry)
-        }
-        item(key = "explanation") {
-            EstimateExplanationCard(entry = entry, onEditAmount = onEditAmount)
         }
         item(key = "references") {
             ReferencesCard(entry = entry)
@@ -491,42 +447,48 @@ private fun NutritionSummaryCard(
     enabledMicronutrients: List<Micronutrient>,
 ) {
     val metrics = nutritionMetrics(entry, enabledMicronutrients)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = nomiCardShape(26.dp),
-        color = detailTileColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = nomiCardBorder(),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+    val colors = MaterialTheme.colorScheme
+    val locale = nomiLocale()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = NomiIcons.Flame,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(34.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = entry.calories.roundToInt().toString(),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = "kcal",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primary,
+                    contentColor = colors.onPrimary,
+                ) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        Icon(NomiIcons.Flame, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(nomiString("Calories"), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = nomiFormat("{0} kcal", formatNumber(entry.calories.roundToInt().toDouble(), locale)),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
-            CenteredNutrientGrid(metrics)
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = detailTileColor(),
+            border = nomiCardBorder(),
+        ) {
+            Box(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+                CenteredNutrientGrid(metrics, rowSpacing = 10.dp)
+            }
         }
     }
 }
@@ -586,11 +548,14 @@ private data class NutritionMetric(
 
 /** Three values fill a row; one or two remaining values form a centered group beneath it. */
 @Composable
-private fun CenteredNutrientGrid(metrics: List<NutritionMetric>) {
+private fun CenteredNutrientGrid(
+    metrics: List<NutritionMetric>,
+    rowSpacing: androidx.compose.ui.unit.Dp = 18.dp,
+) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val gap = 8.dp
         val cellWidth = (maxWidth - gap * 2) / 3
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(rowSpacing)) {
             metrics.chunked(3).forEach { rowMetrics ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -956,7 +921,7 @@ private fun ItemAndSourceCard(
 }
 
 @Composable
-private fun EstimateExplanationCard(entry: TodayFoodEntry, onEditAmount: () -> Unit) {
+private fun EstimateExplanationCard(entry: TodayFoodEntry) {
     val locale = nomiLocale()
     val amountDetail = if (entry.groupItems.size > 1) {
         nomiFormat("{0} items", entry.groupItems.size)
@@ -978,8 +943,7 @@ private fun EstimateExplanationCard(entry: TodayFoodEntry, onEditAmount: () -> U
         )
     } else {
         nomiFormat(
-            "These totals use {0} and the logged amount of {1}. Change the serving amount if " +
-                "this does not match what you ate.",
+            "These totals use {0} and the logged amount of {1}.",
             sourceDetail,
             amountDetail,
         )
@@ -1012,38 +976,9 @@ private fun EstimateExplanationCard(entry: TodayFoodEntry, onEditAmount: () -> U
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (entry.groupItems.isEmpty()) {
-                    CorrectionPrompt(onClick = onEditAmount)
-                }
+
             }
         }
-    }
-}
-
-/** The way out of a wrong estimate: the amount editor, one tap from the reasoning that produced it. */
-@Composable
-private fun CorrectionPrompt(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Default.Edit,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = nomiString("Something off? Tap to edit"),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary,
-        )
     }
 }
 
@@ -1145,7 +1080,10 @@ private fun ConfidenceHeader(confidence: Double?, isEstimated: Boolean) {
         } else {
             ConfidenceRing(percent = percent, color = confidenceBandFor(percent).color())
         }
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
             // Without a score there is no level to label, and the section title above already
             // names the card, so the entry-kind line stands on its own.
             if (percent != null) {

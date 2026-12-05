@@ -161,6 +161,7 @@ data class TodayFoodEntry(
     val originalInput: String? = null,
     /** Briefly present after auto-save so the written sentence can resolve into its short label. */
     val revealText: String? = null,
+    val createdAtEpochMillis: Long = 0L,
 )
 
 /**

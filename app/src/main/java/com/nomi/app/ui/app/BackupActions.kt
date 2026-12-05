@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.nomi.app.data.backup.BackupInspection
 import com.nomi.app.di.AppContainer
 import com.nomi.app.ui.components.NomiDialog
+import com.nomi.app.ui.settings.settingsPageColor
 import com.nomi.app.ui.localization.nomiString
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -129,6 +130,7 @@ internal fun BackupRestoreDialog(
         destructive = true,
         onConfirm = onConfirm,
         dismissLabel = nomiString("Cancel"),
+        containerColor = settingsPageColor(),
     ) {
         // The counts are what the decision turns on, so they are a readable list rather
         // than a comma-separated sentence to parse under a destructive button.

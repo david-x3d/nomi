@@ -29,10 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WarningAmber
@@ -69,6 +70,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.ai.model.FoodAnalysis
+import com.nomi.app.ui.components.NomiFox
+import com.nomi.app.ui.components.NomiFoxMood
 import com.nomi.app.ui.components.NomiTextField
 import com.nomi.app.ui.components.hairlineOnPitchBlack
 import com.nomi.app.ui.feedback.nomiPress
@@ -109,6 +112,9 @@ internal fun InlineLoggingState(
     onPhotoPlaceChanged: (String) -> Unit,
     onConfirmPhotoDescription: () -> Unit,
     onOpenAiSettings: () -> Unit = {},
+    fillsPage: Boolean = true,
+    prominentComposer: Boolean = false,
+    foxMood: NomiFoxMood = NomiFoxMood.RESTING,
 ) {
     AnimatedContent(
         targetState = state,
@@ -133,13 +139,25 @@ internal fun InlineLoggingState(
     ) { animatedState ->
         when (animatedState) {
             is FoodLoggingUiState.Input -> if (!suppressComposer) {
-                InlineComposerCanvas(
-                    text = animatedState.text,
-                    autoFocus = composerFocused,
-                    fillsPage = true,
-                    onTextChanged = onTextChanged,
-                    onAnalyze = onAnalyze,
-                )
+                val input: @Composable () -> Unit = {
+                    InlineComposerCanvas(
+                        text = animatedState.text,
+                        autoFocus = composerFocused,
+                        fillsPage = fillsPage,
+                        onTextChanged = onTextChanged,
+                        onAnalyze = onAnalyze,
+                        modifier = if (prominentComposer) {
+                            Modifier.padding(horizontal = 10.dp, vertical = 10.dp).heightIn(min = 60.dp)
+                        } else {
+                            Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                        },
+                    )
+                }
+                if (prominentComposer) {
+                    QuickLogCard(foxMood, input)
+                } else {
+                    input()
+                }
             }
             is FoodLoggingUiState.Processing -> MealProcessingCard(
                 description = animatedState.originalText,
@@ -187,6 +205,41 @@ internal fun InlineLoggingState(
     }
 }
 
+@Composable
+private fun QuickLogCard(foxMood: NomiFoxMood, input: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = nomiString("Add food"),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                NomiFox(mood = foxMood, size = 48.dp)
+            }
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = colors.surfaceContainerLowest,
+                contentColor = colors.onSurface,
+                content = input,
+            )
+        }
+    }
+}
+
 /**
  * The surface you write on.
  *
@@ -209,6 +262,7 @@ internal fun InlineComposerCanvas(
     onAnalyze: () -> Unit,
     initialCaret: Int? = null,
     onEmptied: (() -> Unit)? = null,
+    modifier: Modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(autoFocus) {
@@ -231,9 +285,7 @@ internal fun InlineComposerCanvas(
         }
     }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().then(modifier),
         verticalAlignment = if (fillsPage) Alignment.Top else Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -327,7 +379,7 @@ private fun PreviewNote(
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
                     ) {
                         Icon(
-                            Icons.Default.Edit,
+                            Icons.Default.Notes,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -405,7 +457,7 @@ private fun PreviewNote(
                 ) {
                     TextButton(onClick = onCancel) { Text(nomiString("Cancel")) }
                     FilledTonalButton(onClick = onEditPreview) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Notes, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
                         Text(nomiString("Edit"), maxLines = 1)
                     }
@@ -603,7 +655,7 @@ private fun ErrorNote(
                         onClick = onEditText,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
                         Text(
                             text = nomiString("Edit"),

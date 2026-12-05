@@ -85,7 +85,7 @@ import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.theme.nomiFadeMotionSpec
 import com.nomi.app.ui.theme.nomiLayoutMotionSpec
-import com.nomi.app.ui.theme.nomiPageContainerColor
+import com.nomi.app.ui.settings.settingsPageColor
 import com.nomi.app.ui.today.MealCategory
 import com.nomi.app.ui.today.TodayFoodEntry
 import com.nomi.app.ui.today.rowDescription
@@ -126,11 +126,7 @@ fun HistoryScreen(
         BackHandler(onBack = onCancelSelection)
     }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    // The same canvas as the food library: both are reached from Today and read as its archive.
-    val pageContainerColor = nomiPageContainerColor(
-        accent = MaterialTheme.colorScheme.secondaryContainer,
-        strength = 0.07f,
-    )
+    val pageContainerColor = settingsPageColor()
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -488,12 +484,19 @@ private fun DayCard(
         contentPadding = PaddingValues(top = 12.dp, bottom = 10.dp),
         spacing = 0.dp,
     ) {
-        DaySummary(
-            day = day,
-            showCopyActions = showCopyActions,
-            onCopyDay = onCopyDay,
-            onStartSelection = onStartSelection,
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            DaySummary(
+                day = day,
+                showCopyActions = showCopyActions,
+                onCopyDay = onCopyDay,
+                onStartSelection = onStartSelection,
+            )
+        }
         Column(
             modifier = Modifier
                 .padding(top = 10.dp)

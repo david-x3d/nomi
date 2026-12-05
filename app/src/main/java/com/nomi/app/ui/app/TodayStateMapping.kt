@@ -162,6 +162,7 @@ internal fun List<FoodLogEntity>.toGroupedTodayEntries(
             groupItems = items,
             originalInput = first.originalInput,
             revealText = first.revealText,
+            createdAtEpochMillis = items.minOf(TodayFoodEntry::createdAtEpochMillis),
         )
     }
 
@@ -171,6 +172,7 @@ internal fun FoodLogEntity.toTodayEntry(
     revealText: String? = null,
 ): TodayFoodEntry = TodayFoodEntry(
     id = id,
+    createdAtEpochMillis = createdAtEpochMillis,
     name = displayNameSnapshot,
     brand = brandSnapshot,
     amountText = "${amount.cleanNumber()} $unit",

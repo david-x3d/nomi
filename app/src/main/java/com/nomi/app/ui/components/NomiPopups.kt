@@ -100,6 +100,7 @@ fun NomiDialog(
     destructive: Boolean = false,
     properties: DialogProperties = DialogProperties(),
     contentSpacing: androidx.compose.ui.unit.Dp = 14.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BasicAlertDialog(
@@ -109,7 +110,7 @@ fun NomiDialog(
     ) {
         Surface(
             shape = NomiShapes.Dialog,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = containerColor,
             contentColor = MaterialTheme.colorScheme.onSurface,
             border = hairlineOnPitchBlack(),
         ) {

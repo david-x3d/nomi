@@ -93,6 +93,16 @@ object ServingNutritionNormalizer {
         ).items.single()
     }
 
+    /** Present scanned mass and volume in grams or millilitres using the same basis as scaling. */
+    internal fun metricServing(quantity: Double, unit: String): Pair<Double, String> {
+        val serving = measure(quantity, unit)
+        return when (serving.dimension) {
+            Dimension.Mass -> serving.baseAmount to "g"
+            Dimension.Volume -> serving.baseAmount to "ml"
+            else -> quantity to unit
+        }
+    }
+
     /** Re-scales an already validated preview after a user-approved portion edit. */
     fun rescaleValidatedItemTo(
         item: AnalyzedFoodItem,

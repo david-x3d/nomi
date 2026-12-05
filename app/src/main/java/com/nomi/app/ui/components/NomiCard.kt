@@ -34,12 +34,13 @@ fun NomiCard(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(24.dp),
     spacing: Dp = 16.dp,
+    containerColor: Color = nomiCardContainerColor(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = nomiCardShape(),
-        color = nomiCardContainerColor(),
+        color = containerColor,
         tonalElevation = nomiCardTonalElevation(),
         shadowElevation = NomiCardShadowElevation,
         border = nomiCardBorder(),

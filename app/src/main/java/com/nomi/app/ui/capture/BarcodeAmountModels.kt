@@ -1,25 +1,14 @@
 package com.nomi.app.ui.capture
 
-import com.nomi.app.ai.model.AnalyzedFoodItem
-import com.nomi.app.ui.today.MealCategory
 import java.util.Locale
 
-data class BarcodeAmountUiState(
-    /** Null when the product came from a photographed label rather than a scanned code. */
-    val barcode: String? = null,
-    val sourceItem: AnalyzedFoodItem,
+data class ScanAmountUiState(
+    val productName: String,
     val amount: String,
     val unit: String,
-    val compatibleUnits: List<String>,
-    val mealCategory: MealCategory,
-    val servingLabel: String? = null,
-    val errorMessage: String? = null,
+    val error: String? = null,
 ) {
-    val parsedAmount: Double?
-        get() = BarcodeAmountSupport.parseAmount(amount)
-
-    val canCalculate: Boolean
-        get() = parsedAmount?.let { it.isFinite() && it > 0.0 } == true && unit in compatibleUnits
+    val parsedAmount: Double? get() = BarcodeAmountSupport.parseAmount(amount)
 }
 
 data class BarcodeAmountSuggestion(
@@ -37,13 +26,17 @@ object BarcodeAmountSupport {
         UnitFamily.OTHER -> listOf(canonicalUnit(sourceUnit))
     }
 
-    fun initialSuggestion(servingSize: String?, sourceUnit: String): BarcodeAmountSuggestion {
+    fun initialSuggestion(
+        servingSize: String?,
+        sourceUnit: String,
+        sourceQuantity: Double = 100.0,
+    ): BarcodeAmountSuggestion {
         val baseUnit = when (family(sourceUnit)) {
             UnitFamily.MASS -> "g"
             UnitFamily.VOLUME -> "ml"
             UnitFamily.OTHER -> canonicalUnit(sourceUnit)
         }
-        val fallback = BarcodeAmountSuggestion("100", baseUnit)
+        val fallback = BarcodeAmountSuggestion(clean(sourceQuantity), canonicalUnit(sourceUnit))
         val text = servingSize?.trim().orEmpty()
         if (text.isBlank()) return fallback
 

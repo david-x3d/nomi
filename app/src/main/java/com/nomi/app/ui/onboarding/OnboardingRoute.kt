@@ -110,7 +110,7 @@ internal fun OnboardingFlow(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) { scaffoldPadding ->
         Column(
             modifier = Modifier

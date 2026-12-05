@@ -166,7 +166,7 @@ fun AiProviderEditorScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            FormLabel(nomiString("Provider"))
+            SectionTitle(nomiString("Provider"), modifier = Modifier)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -417,16 +417,6 @@ private fun AiReasoningEffort.localizedName(): String = when (this) {
     AiReasoningEffort.LOW -> nomiString("Low")
     AiReasoningEffort.MEDIUM -> nomiString("Medium")
     AiReasoningEffort.HIGH -> nomiString("High")
-}
-
-@Composable
-private fun FormLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { heading() },
-    )
 }
 
 /** The way to the page where a key is made, for someone who arrived without one. */
