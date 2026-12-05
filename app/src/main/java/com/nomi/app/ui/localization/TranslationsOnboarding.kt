@@ -428,6 +428,17 @@ internal val onboardingTranslations: Map<String, NomiTranslation> = mapOf(
         sv = "Hoppa över för nu",
         tr = "Şimdilik geç",
     ),
+    "Choose OpenRouter with one API key, or Gemini with an Exa key for nutrition research." to NomiTranslation(
+        de = "Wähle OpenRouter mit einem API-Schlüssel oder Gemini mit einem Exa-Schlüssel für die Nährwertsuche.",
+        es = "Elige OpenRouter con una clave API, o Gemini con una clave de Exa para buscar datos nutricionales.",
+        fr = "Choisissez OpenRouter avec une clé API, ou Gemini avec une clé Exa pour la recherche nutritionnelle.",
+        it = "Scegli OpenRouter con una chiave API o Gemini con una chiave Exa per la ricerca nutrizionale.",
+        nl = "Kies OpenRouter met één API-sleutel of Gemini met een Exa-sleutel voor voedingsonderzoek.",
+        pt = "Escolha o OpenRouter com uma chave de API ou o Gemini com uma chave Exa para pesquisar dados nutricionais.",
+        sq = "Zgjidh OpenRouter me një çelës API ose Gemini me një çelës Exa për kërkimin e vlerave ushqyese.",
+        sv = "Välj OpenRouter med en API-nyckel eller Gemini med en Exa-nyckel för att söka näringsvärden.",
+        tr = "Tek API anahtarıyla OpenRouter'ı veya besin değerlerini araştırmak için Exa anahtarıyla Gemini'ı seç.",
+    ),
     "Connect your AI keys" to NomiTranslation(
         de = "Verbinde deine KI-Schlüssel",
         es = "Conecta tus claves de IA",
