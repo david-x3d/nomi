@@ -267,7 +267,10 @@ class AppViewModel(
         emitEvent = mutableEvents::emit,
         usage = container.usageRecorder,
     )
-    private val recentlySavedInputs = logging.recentlySavedInputs
+    private val recentlySavedInputs: Flow<Map<String, String>> = combine(
+        logging.recentlySavedInputs,
+        container.pendingLoggingManager.recentlySavedInputs,
+    ) { direct, queued -> direct + queued }
 
     val isOnline: StateFlow<Boolean> = container.pendingLoggingManager.isOnline
 

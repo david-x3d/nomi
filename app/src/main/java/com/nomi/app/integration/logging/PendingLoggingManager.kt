@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
@@ -83,6 +84,9 @@ class PendingLoggingManager(
 
     private val _activeProcessingCount = MutableStateFlow(0)
     val activeProcessingCount: StateFlow<Int> = _activeProcessingCount.asStateFlow()
+
+    private val _recentlySavedInputs = MutableStateFlow<Map<String, String>>(emptyMap())
+    val recentlySavedInputs: StateFlow<Map<String, String>> = _recentlySavedInputs.asStateFlow()
 
     fun install() {
         if (!installed.compareAndSet(false, true)) return
@@ -372,12 +376,15 @@ class PendingLoggingManager(
         language: NomiLanguage,
     ): Outcome = coroutineScope {
         val workerScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]))
+        val groupId = java.util.UUID.randomUUID().toString()
+        var savedSuccessfully = false
         try {
             val preferences = MutableStateFlow(repository.preferences.first())
             val debug = AiDebugRecorder(container, preferences, workerScope)
             val providers = AiProviderAccess(container, preferences, debug, workerScope)
             val recentFoods = repository.recentFoods().first()
             val saved = CompletableDeferred<Unit>()
+            _recentlySavedInputs.update { it + (groupId to text) }
             val coordinator = FoodLoggingCoordinator(
                 repository = repository,
                 foodCatalog = LocalFoodCatalog(repository) { recentFoods },
@@ -391,6 +398,7 @@ class PendingLoggingManager(
                 inUserLanguage = { NomiTranslations.translate(it, language) },
                 findBarcodeProduct = container.openFoodFacts::findByBarcode,
                 emitEvent = { event -> if (event == AppEvent.FoodSaved) saved.complete(Unit) },
+                externalGroupId = groupId,
                 usage = container.usageRecorder,
             )
             // Stream live AI processing stage into Room so Today UI reflects progress seamlessly.
@@ -429,8 +437,18 @@ class PendingLoggingManager(
                 }
             }
             stageCollector.cancel()
+            if (outcome == Outcome.Saved) {
+                savedSuccessfully = true
+                scope.launch {
+                    delay(3_000L)
+                    _recentlySavedInputs.update { it - groupId }
+                }
+            }
             outcome
         } finally {
+            if (!savedSuccessfully) {
+                _recentlySavedInputs.update { it - groupId }
+            }
             workerScope.cancel()
         }
     }

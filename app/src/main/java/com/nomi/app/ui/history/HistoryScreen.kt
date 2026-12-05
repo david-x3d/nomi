@@ -481,12 +481,12 @@ private fun DayCard(
     )
     NomiCard(
         modifier = modifier.animateContentSize(animationSpec = nomiLayoutMotionSpec()),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 10.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 10.dp),
         spacing = 0.dp,
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         ) {
@@ -530,7 +530,7 @@ private fun DaySummary(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp),
+            .padding(start = 20.dp, top = 4.dp, bottom = 16.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -590,7 +590,7 @@ private fun DaySummary(
             }
         }
         Column(
-            modifier = Modifier.padding(end = 24.dp),
+            modifier = Modifier.padding(end = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // The same reading as the goals card on Today: what was eaten against the target, and
