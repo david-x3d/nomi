@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -116,43 +117,20 @@ internal fun PlanRevealScreen(
         haptics.confirmed()
     }
 
-    // The button that ends onboarding is pinned, like Continue on every step before it, rather
-    // than waiting under the calculation and the plan editor.
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .imePadding(),
+        modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("plan_reveal"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 16.dp),
+            modifier = Modifier.weight(1f).widthIn(max = 540.dp).fillMaxWidth().testTag("plan_reveal"),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item {
-                Column {
-                    Text(
-                        text = nomiString("YOUR STARTING PLAN"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = nomiString("A target built around you"),
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = nomiString("Start here, watch your real trend, and adjust when your body gives you better information."),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                OnboardingHeading(
+                    title = nomiString("A target built around you"),
+                    description = nomiString("Start here, watch your real trend, and adjust when your body gives you better information."),
+                )
             }
 
             item {
@@ -342,16 +320,12 @@ internal fun PlanRevealScreen(
                 )
             }
         }
-        Button(
-            onClick = onComplete,
-            shape = NomiShapes.Action,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)
-                .height(60.dp)
-                .testTag("start_tracking"),
-        ) {
-            Text(nomiString("Start tracking"), style = MaterialTheme.typography.titleMedium)
+        OnboardingFooter {
+            OnboardingNextButton(
+                label = nomiString("Start tracking"),
+                onClick = onComplete,
+                modifier = Modifier.testTag("start_tracking"),
+            )
         }
     }
 }

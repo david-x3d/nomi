@@ -22,6 +22,8 @@ Nomi 3.0 brings together the native Android redesign and the food research and p
 - **Progress starts with weight.** See your current weight, trend, and target together, with streak, consistency, and nutrition summaries below.
 - **History and Food Library match the journal.** Day totals and library categories are easier to scan, and the existing copy, add, and saved-meal actions remain available.
 - **Settings and its subpages share the same design.** Profile, nutrition targets, micronutrients, Health Connect, AI provider setup, and Usage & cost use matching headers and cards. Choice sheets and reminder dialogs use the same Material 3 Expressive styling.
+- **Redesigned onboarding and provider choice.** Setup walks through your profile, targets, and plan in the same Material 3 Expressive style, and lets you connect either OpenRouter (one API key) or Gemini + Exa (for nutrition research) right during onboarding.
+- **In-app release updates.** Check for new GitHub Releases from Settings, download the signed phone APK in the app, and confirm the installation in Android after package, version, and signing checks pass.
 
 ### Faster research and more reliable logging
 

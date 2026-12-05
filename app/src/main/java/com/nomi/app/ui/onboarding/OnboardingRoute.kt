@@ -10,23 +10,27 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -116,7 +120,8 @@ internal fun OnboardingFlow(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
     ) { scaffoldPadding ->
         Column(
             modifier = Modifier
@@ -175,16 +180,6 @@ internal fun OnboardingFlow(
     }
 }
 
-/**
- * How far in you are, and the way back out.
- *
- * The bar carries the wavy determinate indicator rather than the flat one. It is the one place in
- * onboarding where something is genuinely in motion between screens, and the wave animating toward
- * the stop indicator makes the progress feel like it is being made rather than merely reported.
- * The step count also animates, so the number and the bar move together. The hairline rule
- * underneath is gone: the indicator already separates the bar from the question.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OnboardingTopBar(
     state: OnboardingUiState,
@@ -193,51 +188,49 @@ private fun OnboardingTopBar(
     val journey = state.activeJourney()
     val stepNumber = journey.indexOf(state.currentStep).coerceAtLeast(1)
     val progress by animateFloatAsState(
-        targetValue = state.progress,
+        targetValue = stepNumber.toFloat() / journey.lastIndex,
         animationSpec = nomiProgressMotionSpec(),
         label = "onboarding_progress_value",
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding(),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("onboarding_back"),
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth()
+                    .padding(start = 12.dp, end = 24.dp, top = 6.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = nomiString("Back"),
-                )
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("onboarding_back"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = nomiString("Back"),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = nomiFormat("Step {0} of {1}", stepNumber, journey.lastIndex),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).testTag("onboarding_progress"),
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = nomiFormat("Step {0} of {1}", stepNumber, journey.lastIndex),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.size(48.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        LinearWavyProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 8.dp)
-                .testTag("onboarding_progress"),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
     }
 }
 

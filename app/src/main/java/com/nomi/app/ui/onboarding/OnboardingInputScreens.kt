@@ -5,9 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
-import androidx.compose.foundation.Image
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -23,15 +21,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.DirectionsRun
@@ -47,7 +42,6 @@ import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.TrendingFlat
 import androidx.compose.material.icons.outlined.TrendingUp
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -57,6 +51,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.foundation.layout.widthIn
+import com.nomi.app.ui.components.nomiCardBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,9 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -80,11 +73,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.nomi.app.R
 import com.nomi.app.data.preferences.settingFor
 import com.nomi.app.domain.Micronutrient
 import com.nomi.app.domain.UnitConverter
@@ -96,7 +87,6 @@ import com.nomi.app.ui.components.NomiDatePickerDialog
 import com.nomi.app.ui.components.NomiInlineError
 import com.nomi.app.ui.components.NomiPickerField
 import com.nomi.app.ui.components.NomiSelectionRow
-import com.nomi.app.ui.components.NomiShapes
 import com.nomi.app.ui.components.NomiTextField
 import com.nomi.app.ui.feedback.rememberNomiHaptics
 import com.nomi.app.ui.localization.nomiFormat
@@ -113,114 +103,72 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import com.nomi.app.ui.localization.nomiMessage
 
-/**
- * The first screen, which has one job: say what Nomi is before asking anything.
- *
- * The headline is the product in two lines rather than a slogan about it. The fox arrives with a
- * small tilt that settles, once, so the screen has a bit of life without anything looping or
- * waiting for attention; with system animations off it simply appears in place.
- */
 @Composable
 internal fun WelcomeScreen(onContinue: () -> Unit) {
-    var entered by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.82f,
-        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-        label = "welcome_mark_scale",
-    )
-    val tilt by animateFloatAsState(
-        targetValue = if (entered) 0f else WelcomeFoxTiltDegrees,
-        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-        label = "welcome_mark_tilt",
-    )
-    LaunchedEffect(Unit) { entered = true }
-
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            modifier = Modifier
-                .size(112.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    rotationZ = tilt
+        LazyColumn(
+            modifier = Modifier.weight(1f).widthIn(max = 540.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(32.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            NomiFoxAvatar(size = 44.dp)
+                            Text("Nomi", style = MaterialTheme.typography.titleLarge)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = nomiString("Say what you ate."),
+                                style = MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                text = nomiString("Nomi does the math."),
+                                style = MaterialTheme.typography.headlineMedium,
+                            )
+                        }
+                    }
                 }
-                .semantics { heading() },
-            shape = MaterialTheme.shapes.extraLarge,
-            // Was a hard-coded cream, which read as a light-mode leftover the moment the app ran
-            // in dark or pitch black. Now it is a neutral tone from the scheme, so it follows the
-            // user's theme without tinting the fox - secondaryContainer put a mint cast behind an
-            // orange logo, which fought it.
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        ) {
-            Image(
-                painter = painterResource(R.drawable.nomi_logo),
-                contentDescription = nomiString("Nomi, smiling fox logo"),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(scaleX = 1.55f, scaleY = 1.55f),
+            }
+            item {
+                Text(
+                    text = nomiString("Type it, photograph it or scan it. Every number shows where it came from."),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            item { NomiWelcomeStoryboard() }
+        }
+        OnboardingFooter {
+            Text(
+                text = nomiString("A few questions · about 2 minutes"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OnboardingNextButton(
+                label = nomiString("Set up my plan"),
+                onClick = onContinue,
+                modifier = Modifier.testTag("onboarding_get_started"),
             )
         }
-        Spacer(Modifier.height(22.dp))
-        Text(
-            text = nomiString("Say what you ate."),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = nomiString("Nomi does the math."),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = nomiString("Type it, photograph it or scan it. Every number shows where it came from."),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(22.dp))
-        NomiWelcomeStoryboard()
-        Spacer(Modifier.height(22.dp))
-        Button(
-            onClick = onContinue,
-            shape = NomiShapes.Action,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .testTag("onboarding_get_started"),
-        ) {
-            Text(nomiString("Set up my plan"), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = nomiString("A few questions · about 2 minutes"),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
-
-/** Where the fox starts before it settles upright: enough to read as a nod, not a spin. */
-private const val WelcomeFoxTiltDegrees = -9f
 
 @Composable
 internal fun DateOfBirthScreen(
@@ -777,44 +725,30 @@ internal fun QuestionPage(
 ) {
     val focusManager = LocalFocusManager.current
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .navigationBarsPadding()
-            .imePadding(),
+        modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.weight(1f).widthIn(max = 540.dp).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            item { OnboardingHeading(title, supportingText) }
             item {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
-                )
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = nomiCardBorder(),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) { content() }
+                }
             }
-            item {
-                Text(
-                    text = supportingText,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            item { Spacer(Modifier.height(4.dp)) }
-            item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } }
             item { NomiNote(text = note) }
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        OnboardingFooter {
             error?.let { message ->
                 NomiInlineError(
                     message = nomiMessage(message),
@@ -823,26 +757,15 @@ internal fun QuestionPage(
                         .testTag("onboarding_error"),
                 )
             }
-            Button(
+            OnboardingNextButton(
+                label = continueLabel,
                 onClick = {
                     focusManager.clearFocus()
                     onContinue()
                 },
                 enabled = continueEnabled,
-                shape = NomiShapes.Action,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .testTag("onboarding_continue"),
-            ) {
-                Text(continueLabel, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+                modifier = Modifier.testTag("onboarding_continue"),
+            )
             secondaryAction?.invoke()
         }
     }
