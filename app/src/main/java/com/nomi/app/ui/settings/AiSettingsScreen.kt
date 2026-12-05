@@ -221,8 +221,8 @@ fun AiSettingsScreen(
                 )
             }
             if (tasksExpanded) {
-                state.aiProviders.forEachIndexed { index, provider ->
-                    item(key = "provider-$index") {
+                settingsGroup(key = "provider", rows = state.aiProviders.mapIndexed { index, provider ->
+                    val row: @Composable () -> Unit = {
                         SettingsLink(
                             icon = { Icon(Icons.Default.Key, contentDescription = null) },
                             title = provider.purpose.localizedPurpose(),
@@ -247,7 +247,8 @@ fun AiSettingsScreen(
                             iconColor = MaterialTheme.colorScheme.secondary,
                         )
                     }
-                }
+                    row
+                })
             }
 
             item { SectionTitle(nomiString("Estimates")) }
@@ -350,7 +351,13 @@ fun AiSettingsScreen(
 @Composable
 private fun AiStatusCard(ready: Boolean, setup: AiKeySetup) {
     val accent = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-    SettingsCard(modifier = Modifier.padding(top = 8.dp)) {
+    SettingsCard(
+        modifier = Modifier.padding(top = 8.dp),
+        containerColor = if (ready) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.errorContainer,
+    ) {
+        val contentColor = if (ready) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onErrorContainer
         ListItem(
             headlineContent = {
                 Text(
@@ -382,7 +389,7 @@ private fun AiStatusCard(ready: Boolean, setup: AiKeySetup) {
                     )
                 }
             },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = contentColor, supportingColor = contentColor),
         )
     }
 }

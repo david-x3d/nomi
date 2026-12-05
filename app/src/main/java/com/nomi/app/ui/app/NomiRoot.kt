@@ -46,6 +46,7 @@ import androidx.navigation.compose.rememberNavController
 import com.nomi.app.data.backup.BackupInspection
 import com.nomi.app.data.preferences.WeightUnitPreference
 import com.nomi.app.di.AppContainer
+import com.nomi.app.integration.camera.MealImagePreprocessor
 import com.nomi.app.integration.health.NomiHealthFeatures
 import com.nomi.app.integration.nfc.NomiShareReader
 import com.nomi.app.ui.capture.ScanAmountSheet

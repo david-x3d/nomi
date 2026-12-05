@@ -90,6 +90,7 @@ import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.logging.FoodLoggingUiState
 import com.nomi.app.ui.theme.NomiTheme
+import com.nomi.app.ui.theme.animationsAreDisabled
 import com.nomi.app.ui.theme.nomiFadeMotionSpec
 import com.nomi.app.ui.theme.nomiLayoutMotionSpec
 import com.nomi.app.ui.theme.nomiPageMotionSpec
@@ -202,11 +203,23 @@ internal fun NomiNotesTodayScreen(
     // Back means "forget what I just said" while the bar is listening, not "leave the day".
     BackHandler(enabled = dictation.isActive) { dictation.cancel() }
     val pendingEntries = pendingDeletedFoods.values.map(PendingFoodDeletion::entry)
-    val displayedEntries = remember(state.entries, pendingEntries, layout) {
+    val reduceMotion = animationsAreDisabled()
+    var finishedReveals by rememberSaveable { mutableStateOf(longArrayOf()) }
+    val revealingIds = remember(state.entries, reduceMotion) {
+        if (reduceMotion) emptySet()
+        else state.entries.filter { entry ->
+            entry.revealText?.trim()?.let { it.isNotBlank() && it != entry.rowDescription() } == true
+        }.mapTo(mutableSetOf(), TodayFoodEntry::id)
+    }
+    LaunchedEffect(revealingIds) {
+        finishedReveals = finishedReveals.filter { it in revealingIds }.toLongArray()
+    }
+    val displayedEntries = remember(state.entries, pendingEntries, layout, revealingIds, finishedReveals) {
         val entries = (state.entries + pendingEntries).distinctBy(TodayFoodEntry::id)
         if (layout == TodayLayout.JOURNAL) {
-            entries.sortedWith(compareByDescending(TodayFoodEntry::createdAtEpochMillis)
-                .thenByDescending(TodayFoodEntry::id))
+            val (pinned, settled) = entries.partition { it.id in revealingIds && it.id !in finishedReveals }
+            settled.sortedWith(compareByDescending(TodayFoodEntry::createdAtEpochMillis)
+                .thenByDescending(TodayFoodEntry::id)) + pinned.sortedBy(TodayFoodEntry::createdAtEpochMillis)
         } else {
             entries.sortedBy(TodayFoodEntry::time)
         }
@@ -297,6 +310,7 @@ internal fun NomiNotesTodayScreen(
                     onTextChanged, onAnalyze, onDismissDraft, onDeleteFoodImmediately,
                     onFoodClick, onEditEntryText, onDeleteFood, onDuplicateFood, onFavoriteFood,
                     onUndoDeleteFood,
+                    onRevealFinished = { finishedReveals += entry.id },
                 )
                 if (layout == TodayLayout.JOURNAL && entry.id != foods.last().id) {
                     HorizontalDivider(

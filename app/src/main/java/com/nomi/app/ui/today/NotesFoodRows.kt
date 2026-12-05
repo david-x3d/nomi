@@ -84,6 +84,7 @@ internal fun SwipeToDeleteFoodRow(
     onDelete: () -> Unit,
     onDuplicate: () -> Unit,
     onFavorite: () -> Unit,
+    onRevealFinished: () -> Unit,
 ) {
     val deleteLabel = nomiFormat("Delete {0}", entry.name)
     val duplicateLabel = nomiString("Duplicate")
@@ -219,6 +220,7 @@ internal fun SwipeToDeleteFoodRow(
                 onEditText = onEditText,
                 onDuplicate = onDuplicate,
                 onFavorite = onFavorite,
+                onRevealFinished = onRevealFinished,
                 onDelete = onDelete,
             )
         }
@@ -312,6 +314,7 @@ private fun NotesFoodRow(
     onEditText: (Int) -> Unit,
     onDuplicate: () -> Unit,
     onFavorite: () -> Unit,
+    onRevealFinished: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val haptics = rememberNomiHaptics()
@@ -372,7 +375,10 @@ private fun NotesFoodRow(
                         original = originalDescription,
                         summary = finalDescription,
                         reveal = true,
-                        onFinished = { revealComplete = true },
+                        onFinished = {
+                            revealComplete = true
+                            onRevealFinished()
+                        },
                     )
                 } else {
                     var descriptionLayout by remember(entry.id) {

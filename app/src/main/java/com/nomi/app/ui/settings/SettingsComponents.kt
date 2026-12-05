@@ -2,6 +2,7 @@ package com.nomi.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -81,10 +82,9 @@ internal fun LazyListScope.settingsGroup(
     title: (@Composable () -> String)? = null,
     key: String,
     rows: List<@Composable () -> Unit>,
-    sectionHeader: @Composable (String) -> Unit = { SectionTitle(it) },
 ) {
     if (title != null) {
-        item(key = "h-$key") { sectionHeader(title()) }
+        item(key = "h-$key") { SectionTitle(title()) }
     } else {
         item(key = "h-$key") { Spacer(Modifier.height(12.dp)) }
     }
@@ -147,15 +147,22 @@ internal fun SettingsSubpageScaffold(
 }
 
 @Composable
-internal fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .padding(start = 36.dp, end = 24.dp, top = 22.dp, bottom = 8.dp)
-            .semantics { heading() },
-    )
+internal fun SectionTitle(
+    text: String,
+    modifier: Modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        HorizontalDivider(modifier = Modifier.weight(1f))
+    }
 }
 
 @Composable
@@ -245,12 +252,13 @@ internal fun SettingsInfo(
 @Composable
 internal fun SettingsCard(
     modifier: Modifier = Modifier,
+    containerColor: Color = settingsTileColor(),
     content: @Composable () -> Unit,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 3.dp),
         shape = LocalSettingsTileShape.current,
-        color = settingsTileColor(),
+        color = containerColor,
         border = nomiCardBorder(),
         content = content,
     )

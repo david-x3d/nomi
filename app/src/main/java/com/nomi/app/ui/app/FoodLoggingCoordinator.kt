@@ -312,7 +312,7 @@ internal class FoodLoggingCoordinator(
             },
             afterSave = {
                 scope.launch {
-                    delay(1_600L)
+                    delay(2_400L)
                     recentlySavedInputs.update { it - context.groupId }
                 }
             },

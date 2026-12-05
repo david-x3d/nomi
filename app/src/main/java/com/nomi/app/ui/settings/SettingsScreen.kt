@@ -142,7 +142,7 @@ fun SettingsScreen(
                 }
             }
             item(key = "profile") {
-                SettingsOverviewHeading(nomiString("You"))
+                SectionTitle(nomiString("You"))
                 SettingsProfileCard(onProfile)
             }
             settingsGroup(key = "nutrition", rows = listOf(
@@ -175,7 +175,7 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("AI") }, key = "ai", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
+            settingsGroup(title = { nomiString("AI") }, key = "ai", rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
@@ -192,7 +192,7 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("Appearance & units") }, key = "appearance", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
+            settingsGroup(title = { nomiString("Appearance & units") }, key = "appearance", rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.ColorLens, contentDescription = null) },
@@ -242,7 +242,7 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("Health & activity") }, key = "health", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
+            settingsGroup(title = { nomiString("Health & activity") }, key = "health", rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.HealthAndSafety, contentDescription = null) },
@@ -273,7 +273,7 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("Reminders") }, key = "reminders", sectionHeader = { SettingsOverviewHeading(it) }, rows = state.reminders.mapIndexed { index, reminder ->
+            settingsGroup(title = { nomiString("Reminders") }, key = "reminders", rows = state.reminders.mapIndexed { index, reminder ->
                 val row: @Composable () -> Unit = {
                     ToggleSetting(
                         icon = { Icon(Icons.Default.Notifications, contentDescription = null) },
@@ -289,7 +289,7 @@ fun SettingsScreen(
                 }
                 row
             })
-            settingsGroup(title = { nomiString("Your data") }, key = "data", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
+            settingsGroup(title = { nomiString("Your data") }, key = "data", rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.Description, contentDescription = null) },
@@ -387,22 +387,6 @@ fun SettingsScreen(
         )
 
         null -> Unit
-    }
-}
-
-@Composable
-private fun SettingsOverviewHeading(text: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        HorizontalDivider(modifier = Modifier.weight(1f))
     }
 }
 
