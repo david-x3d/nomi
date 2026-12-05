@@ -7,7 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,21 +22,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,11 +66,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ui.capture.InlineDictationState
 import com.nomi.app.ui.components.DictationWaveform
 import com.nomi.app.ui.components.NomiIcons
+import com.nomi.app.ui.components.NomiMenuItem
+import com.nomi.app.ui.components.NomiSheet
+import com.nomi.app.ui.components.NomiSheetHeader
 import com.nomi.app.ui.components.hairlineOnPitchBlack
 import com.nomi.app.ui.feedback.nomiPress
 import com.nomi.app.ui.feedback.rememberNomiPressFeedback
@@ -76,6 +80,7 @@ import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.share.LocalNomiShareCoordinator
 import com.nomi.app.ui.share.ShareMenuSection
+import com.nomi.app.ui.share.NomiShareStage
 import com.nomi.app.ui.theme.nomiFadeMotionSpec
 import com.nomi.app.ui.theme.nomiProgressMotionSpec
 import kotlin.math.roundToInt
@@ -104,6 +109,7 @@ internal fun NotesFloatingActionRow(
     onCameraMethod: (AddFoodMethod) -> Unit,
     onChoosePhoto: () -> Unit,
     onLibraryMethod: (AddFoodMethod) -> Unit,
+    onCompose: (() -> Unit)? = null,
 ) {
     val locale = nomiLocale()
     var showCameraMenu by rememberSaveable { mutableStateOf(false) }
@@ -173,62 +179,72 @@ internal fun NotesFloatingActionRow(
                         onClick = dictation.cancel,
                     )
                 } else {
-                    val burnedCalories = state.effectiveBurnedCaloriesKcal
-                    NotesPill(
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics(mergeDescendants = true) {},
-                        onClick = onGoals,
-                        // The pair needs every millimetre it can get beside the three round
-                        // actions, so the pill keeps a little less air around it than it does
-                        // when it holds a single figure or the waveform.
-                        contentPadding = if (burnedCalories == null) 18.dp else 14.dp,
-                    ) {
-                        // Eaten and burned are the same unit, so "kcal" is written once, after
-                        // the pair. Spelled out twice it did not fit, and the burned figure was
-                        // always the one clipped off the end. FlowRow keeps that promise when
-                        // the text is scaled up: the burned figure drops onto its own line
-                        // instead of being cut in half.
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            // Centred against each other rather than hung from the top of the
-                            // line, so the two icons sit on one axis whatever the numbers do.
-                            verticalArrangement = Arrangement.spacedBy(
-                                space = 2.dp,
-                                alignment = Alignment.CenterVertically,
-                            ),
+                    if (onCompose != null) {
+                        Button(
+                            onClick = onCompose,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         ) {
-                            CalorieFigure(
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                                icon = NomiIcons.Flame,
-                                description = nomiString("Eaten"),
-                                tint = MaterialTheme.colorScheme.primary,
-                                text = if (burnedCalories == null) {
-                                    "$calorieValue kcal"
-                                } else {
-                                    calorieValue
-                                },
-                            )
-                            // Always show Nomi's visibly approximate step estimate.
-                            // It does not change the eaten figure beside it.
-                            burnedCalories?.let { burned ->
+                            Text(nomiString("Add food"))
+                        }
+                    } else {
+                        val burnedCalories = state.effectiveBurnedCaloriesKcal
+                        NotesPill(
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics(mergeDescendants = true) {},
+                            onClick = onGoals,
+                            // The pair needs every millimetre it can get beside the three round
+                            // actions, so the pill keeps a little less air around it than it does
+                            // when it holds a single figure or the waveform.
+                            contentPadding = if (burnedCalories == null) 18.dp else 14.dp,
+                        ) {
+                            // Eaten and burned are the same unit, so "kcal" is written once, after
+                            // the pair. Spelled out twice it did not fit, and the burned figure was
+                            // always the one clipped off the end. FlowRow keeps that promise when
+                            // the text is scaled up: the burned figure drops onto its own line
+                            // instead of being cut in half.
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                // Centred against each other rather than hung from the top of the
+                                // line, so the two icons sit on one axis whatever the numbers do.
+                                verticalArrangement = Arrangement.spacedBy(
+                                    space = 2.dp,
+                                    alignment = Alignment.CenterVertically,
+                                ),
+                            ) {
                                 CalorieFigure(
                                     modifier = Modifier.align(Alignment.CenterVertically),
-                                    icon = NomiIcons.Runner,
-                                    description = nomiString(
-                                        if (state.burnedCaloriesAreEstimated) {
-                                            "Estimated from steps"
-                                        } else {
-                                            "Burned through activity"
-                                        },
-                                    ),
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    text = if (state.burnedCaloriesAreEstimated) {
-                                        "${estimatedStepCaloriesValue(burned, locale)} kcal"
+                                    icon = NomiIcons.Flame,
+                                    description = nomiString("Eaten"),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    text = if (burnedCalories == null) {
+                                        "$calorieValue kcal"
                                     } else {
-                                        "${burned.roundToInt().formatted(locale)} kcal"
+                                        calorieValue
                                     },
                                 )
+                                // Always show Nomi's visibly approximate step estimate.
+                                // It does not change the eaten figure beside it.
+                                burnedCalories?.let { burned ->
+                                    CalorieFigure(
+                                        modifier = Modifier.align(Alignment.CenterVertically),
+                                        icon = NomiIcons.Runner,
+                                        description = nomiString(
+                                            if (state.burnedCaloriesAreEstimated) {
+                                                "Estimated from steps"
+                                            } else {
+                                                "Burned through activity"
+                                            },
+                                        ),
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        text = if (state.burnedCaloriesAreEstimated) {
+                                            "${estimatedStepCaloriesValue(burned, locale)} kcal"
+                                        } else {
+                                            "${burned.roundToInt().formatted(locale)} kcal"
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -246,14 +262,12 @@ internal fun NotesFloatingActionRow(
                                 showCameraMenu = true
                             },
                         )
-                        DropdownMenu(
-                            expanded = showCameraMenu,
-                            onDismissRequest = { showCameraMenu = false },
-                            offset = DpOffset(x = (-8).dp, y = (-8).dp),
-                            shape = RoundedCornerShape(24.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        if (showCameraMenu) FoodActionSheet(
+                            title = nomiString("Photo"),
+                            icon = Icons.Default.CameraAlt,
+                            onDismiss = { showCameraMenu = false },
                         ) {
-                            CompactActionMenuItem(
+                            FoodActionMenuItem(
                                 icon = Icons.Default.CameraAlt,
                                 label = nomiString("Photo"),
                                 onClick = {
@@ -261,7 +275,7 @@ internal fun NotesFloatingActionRow(
                                     onCameraMethod(AddFoodMethod.PHOTO)
                                 },
                             )
-                            CompactActionMenuItem(
+                            FoodActionMenuItem(
                                 icon = Icons.Default.QrCodeScanner,
                                 label = nomiString("Barcode"),
                                 onClick = {
@@ -269,7 +283,7 @@ internal fun NotesFloatingActionRow(
                                     onCameraMethod(AddFoodMethod.BARCODE)
                                 },
                             )
-                            CompactActionMenuItem(
+                            FoodActionMenuItem(
                                 icon = Icons.Default.RestaurantMenu,
                                 label = nomiString("Scan menu"),
                                 onClick = {
@@ -277,7 +291,7 @@ internal fun NotesFloatingActionRow(
                                     onCameraMethod(AddFoodMethod.MENU)
                                 },
                             )
-                            CompactActionMenuItem(
+                            FoodActionMenuItem(
                                 icon = Icons.Default.PhotoLibrary,
                                 label = nomiString("Choose a photo"),
                                 onClick = {
@@ -296,21 +310,14 @@ internal fun NotesFloatingActionRow(
                                 showLibraryMenu = true
                             },
                         )
-                        DropdownMenu(
-                            expanded = showLibraryMenu,
-                            onDismissRequest = { closeLibraryMenu() },
-                            offset = DpOffset(x = (-8).dp, y = (-8).dp),
-                            shape = RoundedCornerShape(24.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        if (showLibraryMenu) FoodActionSheet(
+                            title = nomiString("More ways to add food"),
+                            icon = Icons.Default.RestaurantMenu,
+                            onDismiss = { closeLibraryMenu() },
                         ) {
-                            ShareMenuSection(
-                                dayEntries = state.entries,
-                                day = state.date,
-                                onFinished = { closeLibraryMenu() },
-                            )
-                            if (shareCoordinator.stage == com.nomi.app.ui.share.NomiShareStage.Collapsed) {
-                                HorizontalDivider()
-                                CompactActionMenuItem(
+                            val showingLibrary = shareCoordinator.stage == NomiShareStage.Collapsed
+                            if (showingLibrary) {
+                                FoodActionMenuItem(
                                     icon = Icons.Default.History,
                                     label = nomiString("Recent"),
                                     onClick = {
@@ -318,7 +325,7 @@ internal fun NotesFloatingActionRow(
                                         onLibraryMethod(AddFoodMethod.RECENT)
                                     },
                                 )
-                                CompactActionMenuItem(
+                                FoodActionMenuItem(
                                     icon = Icons.Default.FavoriteBorder,
                                     label = nomiString("Favorites"),
                                     onClick = {
@@ -326,7 +333,7 @@ internal fun NotesFloatingActionRow(
                                         onLibraryMethod(AddFoodMethod.FAVORITES)
                                     },
                                 )
-                                CompactActionMenuItem(
+                                FoodActionMenuItem(
                                     icon = Icons.Default.RestaurantMenu,
                                     label = nomiString("Saved meals"),
                                     onClick = {
@@ -334,6 +341,20 @@ internal fun NotesFloatingActionRow(
                                         onLibraryMethod(AddFoodMethod.SAVED_MEALS)
                                     },
                                 )
+                            }
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth(),
+                                border = hairlineOnPitchBlack(),
+                            ) {
+                                Column {
+                                    ShareMenuSection(
+                                        dayEntries = state.entries,
+                                        day = state.date,
+                                        onFinished = { closeLibraryMenu() },
+                                    )
+                                }
                             }
                         }
                     }
@@ -344,17 +365,93 @@ internal fun NotesFloatingActionRow(
 }
 
 @Composable
-private fun CompactActionMenuItem(
+internal fun TodayAddFoodSheet(
+    onDismiss: () -> Unit,
+    onType: () -> Unit,
+    onVoice: () -> Unit,
+    onCapture: (AddFoodMethod) -> Unit,
+    onChoosePhoto: () -> Unit,
+    onLibrary: (AddFoodMethod) -> Unit,
+) {
+    FoodActionSheet(
+        title = nomiString("Add food"),
+        icon = Icons.Default.Add,
+        onDismiss = onDismiss,
+    ) {
+        fun select(action: () -> Unit) {
+            onDismiss()
+            action()
+        }
+        FoodActionMenuItem(Icons.Default.Keyboard, nomiString("Type"), { select(onType) }, emphasized = true)
+        FoodActionMenuItem(Icons.Default.Mic, nomiString("Voice"), { select(onVoice) })
+        FoodActionMenuItem(Icons.Default.CameraAlt, nomiString("Photo"), {
+            select { onCapture(AddFoodMethod.PHOTO) }
+        })
+        FoodActionMenuItem(Icons.Default.PhotoLibrary, nomiString("Choose a photo"), { select(onChoosePhoto) })
+        FoodActionMenuItem(Icons.Default.QrCodeScanner, nomiString("Barcode"), {
+            select { onCapture(AddFoodMethod.BARCODE) }
+        })
+        FoodActionMenuItem(Icons.Default.Article, nomiString("Nutrition label"), {
+            select { onCapture(AddFoodMethod.LABEL) }
+        })
+        FoodActionMenuItem(Icons.Default.RestaurantMenu, nomiString("Scan menu"), {
+            select { onCapture(AddFoodMethod.MENU) }
+        })
+        Text(
+            text = nomiString("Food library"),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+        )
+        FoodActionMenuItem(Icons.Default.History, nomiString("Recent"), {
+            select { onLibrary(AddFoodMethod.RECENT) }
+        })
+        FoodActionMenuItem(Icons.Default.FavoriteBorder, nomiString("Favorites"), {
+            select { onLibrary(AddFoodMethod.FAVORITES) }
+        })
+        FoodActionMenuItem(Icons.Default.RestaurantMenu, nomiString("Saved meals"), {
+            select { onLibrary(AddFoodMethod.SAVED_MEALS) }
+        })
+    }
+}
+
+@Composable
+internal fun FoodActionSheet(
+    title: String,
+    icon: ImageVector,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    NomiSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        NomiSheetHeader(title = title, icon = icon)
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun FoodActionMenuItem(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    destructive: Boolean = false,
+    emphasized: Boolean = false,
 ) {
-    DropdownMenuItem(
-        text = { Text(label, maxLines = 1) },
-        onClick = onClick,
-        leadingIcon = { Icon(icon, contentDescription = null) },
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = if (emphasized) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = hairlineOnPitchBlack(),
+    ) {
+        NomiMenuItem(text = label, leadingIcon = icon, onClick = onClick, destructive = destructive, selected = emphasized)
+    }
 }
 
 /**

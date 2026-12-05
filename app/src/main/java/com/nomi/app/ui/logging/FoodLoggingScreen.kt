@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +64,8 @@ import com.nomi.app.ui.format.quantityDisplay
 import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiString
+import com.nomi.app.ui.settings.SettingsSubpageScaffold
+import com.nomi.app.ui.components.NomiCard
 import com.nomi.app.ui.today.MealCategory
 import kotlin.math.roundToInt
 import com.nomi.app.ui.localization.nomiMessage
@@ -80,7 +81,6 @@ fun FoodLoggingScreen(
     onRetry: () -> Unit,
     onManual: () -> Unit,
     onManualDraftChanged: (ManualFoodDraft) -> Unit,
-    onEditItem: (Int) -> Unit,
     onChangePortion: (Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     onConfirm: () -> Unit,
@@ -89,21 +89,10 @@ fun FoodLoggingScreen(
     onConfirmPhotoDescription: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        modifier = modifier.fillMaxSize().imePadding(),
-        topBar = {
-            TopAppBar(
-                title = { Text(nomiString("Add food")) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = nomiString("Back"),
-                        )
-                    }
-                },
-            )
-        },
+    SettingsSubpageScaffold(
+        title = nomiString("Add food"),
+        onBack = onBack,
+        modifier = modifier.imePadding(),
     ) { innerPadding ->
         when (state) {
             is FoodLoggingUiState.Input -> InputContent(
@@ -134,7 +123,6 @@ fun FoodLoggingScreen(
                 analysis = state.analysis,
                 mealCategory = state.mealCategory,
                 onMealCategoryChanged = onMealCategoryChanged,
-                onEditItem = onEditItem,
                 onChangePortion = onChangePortion,
                 onRemoveItem = onRemoveItem,
                 onConfirm = onConfirm,
@@ -355,7 +343,6 @@ private fun PreviewContent(
     analysis: FoodAnalysis,
     mealCategory: MealCategory,
     onMealCategoryChanged: (MealCategory) -> Unit,
-    onEditItem: (Int) -> Unit,
     onChangePortion: (Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     onConfirm: () -> Unit,
@@ -423,12 +410,6 @@ private fun PreviewContent(
                                 Icon(
                                     Icons.Default.AutoAwesome,
                                     contentDescription = nomiFormat("Change {0} portion with AI", item.name),
-                                )
-                            }
-                            IconButton(onClick = { onEditItem(index) }) {
-                                Icon(
-                                    Icons.Default.Edit,
-                                    contentDescription = nomiFormat("Edit {0} manually", item.name),
                                 )
                             }
                             IconButton(onClick = { onRemoveItem(index) }) {
@@ -528,11 +509,20 @@ private fun ManualFoodContent(
                 )
             }
         }
-        item { ManualTextField(nomiString("Calories"), draft.calories, { onDraftChanged(draft.copy(calories = it)) }, numeric = true) }
-        item { ManualTextField(nomiString("Protein (g)"), draft.protein, { onDraftChanged(draft.copy(protein = it)) }, numeric = true) }
-        item { ManualTextField(nomiString("Carbohydrates (g)"), draft.carbohydrates, { onDraftChanged(draft.copy(carbohydrates = it)) }, numeric = true) }
-        item { ManualTextField(nomiString("Fat (g)"), draft.fat, { onDraftChanged(draft.copy(fat = it)) }, numeric = true) }
-        item { MealCategorySelector(draft.mealCategory) { onDraftChanged(draft.copy(mealCategory = it)) } }
+        item {
+            NomiCard(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
+                spacing = 8.dp,
+            ) {
+                Text(nomiString("Nutrition details"), style = MaterialTheme.typography.titleMedium)
+                ManualTextField(nomiString("Calories"), draft.calories, { onDraftChanged(draft.copy(calories = it)) }, numeric = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ManualTextField(nomiString("Protein (g)"), draft.protein, { onDraftChanged(draft.copy(protein = it)) }, Modifier.weight(1f), numeric = true)
+                    ManualTextField(nomiString("Fat (g)"), draft.fat, { onDraftChanged(draft.copy(fat = it)) }, Modifier.weight(1f), numeric = true)
+                }
+                ManualTextField(nomiString("Carbohydrates (g)"), draft.carbohydrates, { onDraftChanged(draft.copy(carbohydrates = it)) }, numeric = true)
+            }
+        }
         item {
             Button(
                 onClick = onConfirm,

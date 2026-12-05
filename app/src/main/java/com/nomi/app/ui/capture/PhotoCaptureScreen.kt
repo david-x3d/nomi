@@ -203,26 +203,38 @@ fun PhotoCaptureScreen(
     }
 
     if (inline) {
-        InlineCameraSurface(
-            previewView = previewView,
-            cameraAvailable = cameraAvailable,
-            cameraPermissionGranted = cameraPermissionGranted,
-            cameraReady = cameraReady,
-            isBinding = isBinding,
-            isCapturing = isCapturing,
-            cameraPermissionDenied = cameraPermissionDenied,
-            cameraError = cameraError,
-            previewDescription = cameraPreviewDescription,
-            subject = subject,
-            onClose = onBack,
-            onCapture = ::requestCameraOrCapture,
-            onChoosePhoto = ::openPhotoPicker,
-            onRequestPermission = {
-                cameraPermissionDenied = false
-                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-            },
-            modifier = modifier,
-        )
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CaptureGuide(
+                title = screenTitle,
+                message = guidanceHeadline,
+                icon = Icons.Outlined.CameraAlt,
+            )
+            InlineCameraSurface(
+                previewView = previewView,
+                cameraAvailable = cameraAvailable,
+                cameraPermissionGranted = cameraPermissionGranted,
+                cameraReady = cameraReady,
+                isBinding = isBinding,
+                isCapturing = isCapturing,
+                cameraPermissionDenied = cameraPermissionDenied,
+                cameraError = cameraError,
+                previewDescription = cameraPreviewDescription,
+                onClose = onBack,
+                onCapture = ::requestCameraOrCapture,
+                onChoosePhoto = ::openPhotoPicker,
+                onRequestPermission = {
+                    cameraPermissionDenied = false
+                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                },
+            )
+            if (subject != PhotoCaptureSubject.MENU) {
+                TextButton(onClick = onManualEntry, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Keyboard, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(nomiString("Enter food manually"))
+                }
+            }
+        }
         return
     }
 
@@ -239,23 +251,17 @@ fun PhotoCaptureScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = guidanceHeadline,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = guidanceDetail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            CaptureGuide(
+                title = guidanceHeadline,
+                message = guidanceDetail,
+                icon = Icons.Outlined.CameraAlt,
             )
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(MaterialTheme.shapes.extraLarge)
                     .background(Color.Black)
                     .testTag("photo_camera_preview"),
                 contentAlignment = Alignment.Center,
@@ -371,23 +377,17 @@ private fun InlineCameraSurface(
     cameraPermissionDenied: Boolean,
     cameraError: String?,
     previewDescription: String,
-    subject: PhotoCaptureSubject,
     onClose: () -> Unit,
     onCapture: () -> Unit,
     onChoosePhoto: () -> Unit,
     onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val subjectLabel = when (subject) {
-        PhotoCaptureSubject.MEAL -> nomiString("Photo")
-        PhotoCaptureSubject.MENU -> nomiString("Scan menu")
-        PhotoCaptureSubject.NUTRITION_LABEL -> nomiString("Nutrition label")
-    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 360.dp, max = 520.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .clip(MaterialTheme.shapes.extraLarge)
             .background(Color.Black)
             .testTag("inline_photo_camera"),
         contentAlignment = Alignment.Center,
@@ -429,15 +429,6 @@ private fun InlineCameraSurface(
             )
         }
 
-        FilledTonalButton(
-            onClick = {},
-            enabled = false,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 14.dp),
-        ) {
-            Text(subjectLabel)
-        }
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -453,7 +444,7 @@ private fun InlineCameraSurface(
                 onClick = onCapture,
                 enabled = cameraAvailable && !isCapturing && (!cameraPermissionGranted || cameraReady),
                 modifier = Modifier.size(72.dp),
-                shape = RoundedCornerShape(36.dp),
+                shape = MaterialTheme.shapes.extraLarge,
             ) {
                 if (isCapturing) {
                     CircularProgressIndicator(

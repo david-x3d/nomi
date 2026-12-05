@@ -317,27 +317,6 @@ internal fun String.toMealCategory(): MealCategory = runCatching {
 internal fun Double.cleanNumber(): String = if (this == toLong().toDouble()) toLong().toString()
 else String.format(Locale.US, "%.1f", this)
 
-/** Minimal stored snapshot needed by the existing portion-only arithmetic/router. */
-internal fun TodayFoodEntry.toAmountEditItem(): AnalyzedFoodItem = AnalyzedFoodItem(
-    name = name,
-    brand = brand,
-    quantity = amount,
-    unit = unit,
-    gramsEquivalent = grams,
-    calories = calories,
-    proteinGrams = proteinGrams,
-    carbohydrateGrams = carbohydrateGrams,
-    fatGrams = fatGrams,
-    sourceName = sourceName,
-    sourceUrl = sourceUrl,
-    calorieExplanation = calorieExplanation,
-    isEstimate = isEstimated,
-)
-
-/** Prefills the amount field without a trailing ".0" on whole amounts. */
-internal fun formatLoggedAmountInput(amount: Double): String =
-    if (amount == amount.toLong().toDouble()) amount.toLong().toString() else amount.toString()
-
 internal fun String.isSpoonLoggingUnit(): Boolean = trim()
     .lowercase(Locale.ROOT)
     .replace('ö', 'o')

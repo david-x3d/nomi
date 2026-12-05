@@ -1,35 +1,28 @@
 package com.nomi.app.ui.today
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -58,39 +51,25 @@ import kotlin.math.roundToInt
  */
 @Composable
 internal fun GoalsSheet(state: TodayUiState, onDismiss: () -> Unit) {
-    val sheetColor = lerp(
-        MaterialTheme.colorScheme.surfaceContainerLow,
-        MaterialTheme.colorScheme.primaryContainer,
-        0.10f,
-    )
     NomiSheet(
         onDismissRequest = onDismiss,
-        containerColor = sheetColor,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
+        GoalsSheetHeader()
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(sheetColor),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            GoalsSheetHeader()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (state.goalsCardStyle == GoalsCardStyle.RINGS) {
-                    // One compact card instead of three stacked ones: calories as a bar, every
-                    // other target as a ring, water underneath.
-                    GoalsRingCard(state)
-                } else {
-                    CalorieGoalCard(state)
-                    MacroGoalCard(state)
-                    if (state.micronutrients.isNotEmpty()) {
-                        MicronutrientGoalCard(state.micronutrients)
-                    }
+            if (state.goalsCardStyle == GoalsCardStyle.RINGS) {
+                GoalsRingCard(state)
+            } else {
+                CalorieGoalCard(state)
+                GoalSectionHeading(nomiString("Macronutrients"))
+                MacroGoalCard(state)
+                if (state.micronutrients.isNotEmpty()) {
+                    GoalSectionHeading(nomiString("Micronutrients"))
+                    MicronutrientGoalCard(state.micronutrients)
                 }
             }
         }
@@ -98,10 +77,19 @@ internal fun GoalsSheet(state: TodayUiState, onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun GoalSectionHeading(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
+    )
+}
+
+@Composable
 private fun GoalsSheetHeader() {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NomiExpressiveBadge(
@@ -109,22 +97,14 @@ private fun GoalsSheetHeader() {
             style = ExpressiveBadgeStyle.COOKIE_9,
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            padding = 12.dp,
-            iconSize = 24.dp,
+            padding = 8.dp,
+            iconSize = 18.dp,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = nomiString("Goals"),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = nomiString("Your day at a glance"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = nomiString("Goals"),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.semantics { heading() },
+        )
     }
 }
 
@@ -134,17 +114,21 @@ private fun CalorieGoalCard(state: TodayUiState) {
     val difference = state.caloriesDifference.roundToInt()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = nomiCardContainerColor(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         Column(
-            modifier = Modifier.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = abs(difference).formatted(locale),
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -156,8 +140,8 @@ private fun CalorieGoalCard(state: TodayUiState) {
                     } else {
                         nomiString("kcal over today")
                     },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
                 )
             }
             GoalWave(fraction = state.calorieFraction, color = MaterialTheme.colorScheme.primary)
@@ -165,7 +149,6 @@ private fun CalorieGoalCard(state: TodayUiState) {
                 text = "${state.caloriesConsumed.roundToInt().formatted(locale)} / " +
                     "${state.calorieTarget.roundToInt().formatted(locale)} kcal",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             ActivityTargetBreakdown(state)
             // Movement drawn against the same target as the plate above it, so the two waves can
@@ -203,13 +186,13 @@ private fun MacroGoalCard(state: TodayUiState) {
         color = nomiCardContainerColor(),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             MacroGoalRow(
                 label = nomiString("Carbs"),
                 progress = state.carbohydrates,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.primary,
             )
             MacroGoalRow(
                 label = nomiString("Protein"),
@@ -289,7 +272,7 @@ private fun MicronutrientGoalRow(progress: MicronutrientProgress) {
 @Composable
 private fun MacroGoalRow(label: String, progress: MacroProgress, color: Color) {
     val locale = nomiLocale()
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -297,7 +280,7 @@ private fun MacroGoalRow(label: String, progress: MacroProgress, color: Color) {
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -307,7 +290,12 @@ private fun MacroGoalRow(label: String, progress: MacroProgress, color: Color) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        GoalWave(fraction = progress.fraction, color = color)
+        LinearProgressIndicator(
+            progress = { progress.fraction },
+            modifier = Modifier.fillMaxWidth(),
+            color = color,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
     }
 }
 

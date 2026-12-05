@@ -12,14 +12,16 @@ import com.nomi.app.data.remote.openfoodfacts.BarcodeProduct
 import com.nomi.app.data.repository.NomiRepository
 import com.nomi.app.domain.usecase.NutritionRoute
 import com.nomi.app.ui.capture.BarcodeAmountSupport
-import com.nomi.app.ui.capture.BarcodeAmountUiState
+import com.nomi.app.ui.capture.ScanAmountUiState
 import com.nomi.app.ui.localization.NomiLanguage
 import com.nomi.app.ui.logging.FoodLoggingUiState
 import com.nomi.app.ui.logging.toPhotoMealDescription
 import com.nomi.app.ui.logging.toPhotoParsedItem
 import com.nomi.app.ui.today.MealCategory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -34,14 +36,24 @@ internal class CaptureLoggingController(
     private val preferences: StateFlow<AppPreferences>,
     private val defaultMealCategory: () -> MealCategory,
     private val currentLanguage: () -> NomiLanguage,
-    private val inUserLanguage: (String) -> String,
     private val findBarcodeProduct: suspend (String) -> BarcodeProduct?,
     private val startCapture: () -> LoggingRequest,
     private val beginRequest: () -> LoggingRequest,
     private val interpret: suspend (String) -> ParsedFoodIntent,
     private val researchNutrition: suspend (ParsedFoodIntent, LoggingRequest) -> FoodAnalysis,
-    private val dismissLoggingDraft: () -> Unit,
+    private val saveScannedFood: (LoggingRequest, AnalyzedFoodItem, MealCategory, String) -> Unit,
 ) {
+    private data class PendingScan(
+        val request: LoggingRequest,
+        val source: AnalyzedFoodItem,
+        val category: MealCategory,
+        val input: ScanAmountUiState,
+    )
+
+    private var pendingScan: PendingScan? = null
+    private val mutableScanAmount = MutableStateFlow<ScanAmountUiState?>(null)
+    val scanAmount = mutableScanAmount.asStateFlow()
+
     /**
      * Reads a photographed nutrition table.
      *
@@ -50,14 +62,11 @@ internal class CaptureLoggingController(
      * That also makes it the answer for the products the web knows badly - regional, store,
      * and foreign brands - where research is slowest and least certain.
      *
-     * A label gives nutrition per 100 g/ml or per serving, never the amount eaten, so it ends
-     * where a scanned barcode ends: in the amount sheet, which then scales it exactly as it
-     * scales any other source serving.
+     * Prefill the package serving where available and let the user confirm the amount.
      */
     fun analyzeNutritionLabel(bytes: ByteArray, mediaType: String) {
         val request = startCapture()
         val category = defaultMealCategory()
-        draft.mutableBarcodeAmountState.value = null
         requests.launch(request) {
             draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.FINDING_NUTRITION)
             runCatching {
@@ -66,22 +75,8 @@ internal class CaptureLoggingController(
                 }
                 val sourceItem = reading.toAnalyzedItem(currentLanguage())
                 foodCatalog.cache(sourceItem)
-                val suggestion = BarcodeAmountSupport.initialSuggestion(
-                    reading.servingLabel,
-                    sourceItem.unit,
-                )
-                BarcodeAmountUiState(
-                    sourceItem = sourceItem,
-                    amount = suggestion.amount,
-                    unit = suggestion.unit,
-                    compatibleUnits = BarcodeAmountSupport.compatibleUnits(sourceItem.unit),
-                    mealCategory = category,
-                    servingLabel = reading.servingLabel,
-                )
-            }.onSuccess { amountState ->
-                if (!requests.isCurrent(request)) return@onSuccess
-                updateBarcodeAmountState(amountState)
-            }.onFailure { error ->
+                scanAmountFor(request, sourceItem, reading.servingLabel, category)
+            }.onSuccess(::showScanAmount).onFailure { error ->
                 if (error is CancellationException) throw error
                 if (!requests.isCurrent(request)) return@onFailure
                 draft.mutableLoggingState.value = FoodLoggingUiState.Error(
@@ -249,7 +244,6 @@ internal class CaptureLoggingController(
     fun lookupBarcode(barcode: String) {
         val request = startCapture()
         val category = defaultMealCategory()
-        draft.mutableBarcodeAmountState.value = null
         requests.launch(request) {
             draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.FINDING_NUTRITION)
             runCatching {
@@ -292,20 +286,9 @@ internal class CaptureLoggingController(
                 }
                 foodCatalog.cache(analyzedItem, barcode)
                 val sourceItem = analyzedItem.asBarcodeSourceServing()
-                val suggestion = BarcodeAmountSupport.initialSuggestion(servingLabel, sourceItem.unit)
-                BarcodeAmountUiState(
-                    barcode = barcode,
-                    sourceItem = sourceItem,
-                    amount = suggestion.amount,
-                    unit = suggestion.unit,
-                    compatibleUnits = BarcodeAmountSupport.compatibleUnits(sourceItem.unit),
-                    mealCategory = category,
-                    servingLabel = servingLabel,
-                )
-            }.onSuccess { amountState ->
-                if (!requests.isCurrent(request)) return@onSuccess
-                updateBarcodeAmountState(amountState)
-            }.onFailure { error ->
+                val suggestion = BarcodeAmountSupport.initialSuggestion(servingLabel, sourceItem.unit, sourceItem.quantity)
+                scanAmountFor(request, sourceItem, servingLabel, category)
+            }.onSuccess(::showScanAmount).onFailure { error ->
                 if (error is CancellationException) throw error
                 if (!requests.isCurrent(request)) return@onFailure
                 draft.mutableLoggingState.value = FoodLoggingUiState.Error(error.safeAiMessage(), canRetry = false)
@@ -313,60 +296,57 @@ internal class CaptureLoggingController(
         }
     }
 
-    fun updateBarcodeAmount(value: String) {
-        val current = draft.mutableBarcodeAmountState.value ?: return
-        updateBarcodeAmountState(
-            current.copy(
-                amount = BarcodeAmountSupport.sanitizeAmount(value),
-                errorMessage = null,
-            ),
+    private fun scanAmountFor(
+        request: LoggingRequest,
+        source: AnalyzedFoodItem,
+        servingLabel: String?,
+        category: MealCategory,
+    ): PendingScan {
+        val suggestion = BarcodeAmountSupport.initialSuggestion(servingLabel, source.unit, source.quantity)
+        val quantity = checkNotNull(BarcodeAmountSupport.parseAmount(suggestion.amount))
+        val (metricAmount, unit) = ServingNutritionNormalizer.metricServing(quantity, suggestion.unit)
+        val amount = java.math.BigDecimal.valueOf(metricAmount).stripTrailingZeros().toPlainString()
+        return PendingScan(request, source, category, ScanAmountUiState(source.name, amount, unit))
+    }
+
+    private fun showScanAmount(scan: PendingScan) {
+        if (!requests.isCurrent(scan.request)) return
+        pendingScan = scan
+        mutableScanAmount.value = scan.input
+        draft.mutableLoggingState.value = FoodLoggingUiState.Input("", scan.category)
+    }
+
+    fun updateScanAmount(amount: String) {
+        val current = mutableScanAmount.value ?: return
+        mutableScanAmount.value = current.copy(
+            amount = BarcodeAmountSupport.sanitizeAmount(amount),
+            error = null,
         )
     }
 
-    fun updateBarcodeUnit(unit: String) {
-        val current = draft.mutableBarcodeAmountState.value ?: return
-        if (unit !in current.compatibleUnits) return
-        updateBarcodeAmountState(current.copy(unit = unit, errorMessage = null))
-    }
-
-    fun confirmBarcodeAmount() {
-        val current = draft.mutableBarcodeAmountState.value ?: return
-        val quantity = current.parsedAmount ?: run {
-            draft.mutableBarcodeAmountState.value = current.copy(
-                errorMessage = inUserLanguage("Enter an amount greater than zero"),
-            )
-            return
-        }
+    fun confirmScanAmount() {
+        val scan = pendingScan?.takeIf { requests.isCurrent(it.request) } ?: return
+        val input = mutableScanAmount.value ?: return
+        val quantity = input.parsedAmount ?: return
         runCatching {
             ServingNutritionNormalizer.normalizeSourceServingTo(
-                sourceServingItem = current.sourceItem,
+                sourceServingItem = scan.source,
                 loggedQuantity = quantity,
-                loggedUnit = current.unit,
-                loggedGramsEquivalent = BarcodeAmountSupport.gramsEquivalent(quantity, current.unit),
+                loggedUnit = input.unit,
+                loggedGramsEquivalent = BarcodeAmountSupport.gramsEquivalent(quantity, input.unit),
             )
         }.onSuccess { item ->
-            val description = BarcodeAmountSupport.description(current.amount, current.unit, item.name)
-            draft.lastLoggingText = description
-            draft.mutableBarcodeAmountState.value = null
-            draft.mutableLoggingState.value = FoodLoggingUiState.Preview(
-                analysis = FoodAnalysis(listOf(item), overallConfidence = item.confidence),
-                mealCategory = current.mealCategory,
-                originalText = description,
-            )
+            clearScanAmount()
+            val description = BarcodeAmountSupport.description(input.amount, input.unit, item.name)
+            saveScannedFood(scan.request, item, scan.category, description)
         }.onFailure { error ->
-            draft.mutableBarcodeAmountState.value = current.copy(errorMessage = error.safeAiMessage())
+            mutableScanAmount.value = input.copy(error = error.safeAiMessage())
         }
     }
 
-    fun cancelBarcodeAmount() {
-        draft.mutableBarcodeAmountState.value = null
-        dismissLoggingDraft()
-    }
-
-    private fun updateBarcodeAmountState(state: BarcodeAmountUiState) {
-        draft.mutableBarcodeAmountState.value = state
-        draft.lastLoggingText = BarcodeAmountSupport.description(state.amount, state.unit, state.sourceItem.name)
-        draft.mutableLoggingState.value = FoodLoggingUiState.Input(draft.lastLoggingText, state.mealCategory)
+    fun clearScanAmount() {
+        pendingScan = null
+        mutableScanAmount.value = null
     }
 
 }

@@ -417,26 +417,16 @@ internal val foodTranslations: Map<String, NomiTranslation> = mapOf(
                 "büyüklüğü ve eşleşen besin kaynağı etkiler, bu yüzden gerçek değerler farklı " +
                 "olabilir.",
         ),
-    "These totals use {0} and the logged amount of {1}. Change the serving amount if this does " +
-        "not match what you ate." to NomiTranslation(
-        de = "Diese Gesamtwerte basieren auf {0} und der eingetragenen Menge von {1}. Ändere die " +
-            "Portionsmenge, wenn sie nicht dem entspricht, was du gegessen hast.",
-        es = "Estos totales usan {0} y la cantidad registrada de {1}. Cambia la ración si no " +
-            "coincide con lo que comiste.",
-        fr = "Ces totaux utilisent {0} et la quantité enregistrée de {1}. Modifie la portion si " +
-            "elle ne correspond pas à ce que tu as mangé.",
-        it = "Questi totali usano {0} e la quantità registrata di {1}. Cambia la porzione se non " +
-            "corrisponde a quello che hai mangiato.",
-        nl = "Deze totalen gebruiken {0} en de vastgelegde hoeveelheid van {1}. Pas de portie " +
-            "aan als dit niet klopt met wat je at.",
-        pt = "Estes totais usam {0} e a quantidade registada de {1}. Altera a dose se não " +
-            "corresponder ao que comeste.",
-        sq = "Këto totale përdorin {0} dhe sasinë e regjistruar prej {1}. Ndrysho porcionin nëse " +
-            "nuk përputhet me atë që hëngre.",
-        sv = "Summorna bygger på {0} och den loggade mängden {1}. Ändra portionen om den inte " +
-            "stämmer med vad du åt.",
-        tr = "Bu toplamlar {0} ve kaydedilen {1} miktarını kullanır. Yediğinle uyuşmuyorsa " +
-            "porsiyon miktarını değiştir.",
+    "These totals use {0} and the logged amount of {1}." to NomiTranslation(
+        de = "Diese Gesamtwerte basieren auf {0} und der eingetragenen Menge von {1}.",
+        es = "Estos totales usan {0} y la cantidad registrada de {1}.",
+        fr = "Ces totaux utilisent {0} et la quantité enregistrée de {1}.",
+        it = "Questi totali usano {0} e la quantità registrata di {1}.",
+        nl = "Deze totalen gebruiken {0} en de vastgelegde hoeveelheid van {1}.",
+        pt = "Estes totais usam {0} e a quantidade registada de {1}.",
+        sq = "Këto totale përdorin {0} dhe sasinë e regjistruar prej {1}.",
+        sv = "Summorna bygger på {0} och den loggade mängden {1}.",
+        tr = "Bu toplamlar {0} ve kaydedilen {1} miktarını kullanır.",
     ),
 
     // Food logging flow

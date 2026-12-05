@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nomi.app.ui.settings.settingsPageColor
 import com.nomi.app.ui.components.NomiInlineError
 import com.nomi.app.ui.components.NomiShapes
 import com.nomi.app.ui.components.NomiSheet
@@ -42,11 +43,11 @@ fun PortionEditSheet(
     onDismiss: () -> Unit,
     onResearch: () -> Unit = {},
 ) {
-    NomiSheet(onDismissRequest = onDismiss) {
+    NomiSheet(onDismissRequest = onDismiss, containerColor = settingsPageColor()) {
         NomiSheetHeader(
             title = nomiString("Change this food"),
             subtitle = "${state.current.currentQuantity} ${state.current.currentUnit}",
-            icon = Icons.Default.EditNote,
+            icon = Icons.Default.Scale,
         )
         Column(
             modifier = Modifier.padding(horizontal = 20.dp),

@@ -1,6 +1,8 @@
 package com.nomi.app.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.ListItem
@@ -78,9 +81,10 @@ internal fun LazyListScope.settingsGroup(
     title: (@Composable () -> String)? = null,
     key: String,
     rows: List<@Composable () -> Unit>,
+    sectionHeader: @Composable (String) -> Unit = { SectionTitle(it) },
 ) {
     if (title != null) {
-        item(key = "h-$key") { SectionTitle(title()) }
+        item(key = "h-$key") { sectionHeader(title()) }
     } else {
         item(key = "h-$key") { Spacer(Modifier.height(12.dp)) }
     }
@@ -107,6 +111,7 @@ internal fun SettingsSubpageScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     bottomBar: @Composable () -> Unit = {},
+    backButtonModifier: Modifier = Modifier,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val pageColor = settingsPageColor()
@@ -114,21 +119,27 @@ internal fun SettingsSubpageScaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = pageColor,
         topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    FilledTonalIconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = nomiString("Back"),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = pageColor,
-                    scrolledContainerColor = pageColor,
-                ),
-            )
+            Column {
+                TopAppBar(
+                    title = { Text(title, modifier = Modifier.semantics { heading() }) },
+                    navigationIcon = {
+                        FilledTonalIconButton(
+                            onClick = onBack,
+                            modifier = Modifier.padding(start = 8.dp).then(backButtonModifier),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = nomiString("Back"),
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = pageColor,
+                        scrolledContainerColor = pageColor,
+                    ),
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+            }
         },
         bottomBar = bottomBar,
         content = content,
@@ -156,6 +167,7 @@ internal fun SettingsLink(
     enabled: Boolean = true,
     iconColor: Color = Color.Unspecified,
     supportingColor: Color = Color.Unspecified,
+    status: String? = null,
 ) {
     SettingSurface(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 3.dp),
@@ -164,7 +176,14 @@ internal fun SettingsLink(
     ) {
         ListItem(
             headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
-            supportingContent = { Text(supporting, color = supportingColor) },
+            supportingContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(supporting, color = if (status == null) supportingColor else Color.Unspecified)
+                    if (status != null) {
+                        Text(status, style = MaterialTheme.typography.labelMedium, color = supportingColor)
+                    }
+                }
+            },
             leadingContent = { SettingsIconTile(iconColor.orPrimary(), icon) },
             trailingContent = {
                 Icon(

@@ -37,6 +37,22 @@ internal val commonTranslations: Map<String, NomiTranslation> = mapOf(
         de = "Duplizieren", es = "Duplicar", fr = "Dupliquer", it = "Duplica", nl = "Dupliceren",
         pt = "Duplicar", sq = "Dyfisho", sv = "Duplicera", tr = "Çoğalt",
     ),
+    "Food added" to NomiTranslation(
+        de = "Essen hinzugefügt", es = "Alimento añadido", fr = "Aliment ajouté", it = "Alimento aggiunto",
+        nl = "Eten toegevoegd", pt = "Alimento adicionado", sq = "Ushqimi u shtua", sv = "Mat tillagd", tr = "Yiyecek eklendi",
+    ),
+    "Added to favorites" to NomiTranslation(
+        de = "Zu Favoriten hinzugefügt", es = "Añadido a favoritos", fr = "Ajouté aux favoris", it = "Aggiunto ai preferiti",
+        nl = "Toegevoegd aan favorieten", pt = "Adicionado aos favoritos", sq = "U shtua te të preferuarat", sv = "Tillagd i favoriter", tr = "Favorilere eklendi",
+    ),
+    "Removed from favorites" to NomiTranslation(
+        de = "Aus Favoriten entfernt", es = "Quitado de favoritos", fr = "Retiré des favoris", it = "Rimosso dai preferiti",
+        nl = "Verwijderd uit favorieten", pt = "Removido dos favoritos", sq = "U hoq nga të preferuarat", sv = "Borttagen från favoriter", tr = "Favorilerden çıkarıldı",
+    ),
+    "Weight saved" to NomiTranslation(
+        de = "Gewicht gespeichert", es = "Peso guardado", fr = "Poids enregistré", it = "Peso salvato",
+        nl = "Gewicht opgeslagen", pt = "Peso guardado", sq = "Pesha u ruajt", sv = "Vikten sparades", tr = "Kilo kaydedildi",
+    ),
     "Favorite" to NomiTranslation(
         de = "Favorit", es = "Favorito", fr = "Favori", it = "Preferito", nl = "Favoriet",
         pt = "Favorito", sq = "I preferuar", sv = "Favorit", tr = "Favori",

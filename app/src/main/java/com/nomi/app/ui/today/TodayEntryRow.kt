@@ -26,7 +26,6 @@ internal fun TodayEntryRow(
     onDeleteFood: (TodayFoodEntry) -> Unit,
     onDuplicateFood: (Long) -> Unit,
     onFavoriteFood: (Long) -> Unit,
-    onEditFoodAmount: (TodayFoodEntry) -> Unit,
     onUndoDeleteFood: (Long) -> Unit,
 ) {
     val haptics = rememberNomiHaptics()
@@ -64,7 +63,6 @@ internal fun TodayEntryRow(
             },
             onDuplicate = { onDuplicateFood(entry.id) },
             onFavorite = { onFavoriteFood(entry.id) },
-            onEditAmount = { onEditFoodAmount(entry) },
         )
         pending.isRestoring -> RestoringFoodRow(entry)
         else -> InlineDeletedFoodRow(

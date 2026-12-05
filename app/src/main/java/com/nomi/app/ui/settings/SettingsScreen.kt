@@ -1,17 +1,23 @@
 package com.nomi.app.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ColorLens
@@ -31,7 +37,10 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -48,7 +57,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ai.model.AiProviderKind
 import com.nomi.app.data.preferences.GoalsCardStyle
@@ -82,6 +94,7 @@ fun SettingsScreen(
     onExportDiary: () -> Unit,
     onImport: () -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     var picker by remember { mutableStateOf<SettingPicker?>(null) }
     var editingReminder by remember { mutableStateOf<Int?>(null) }
@@ -95,7 +108,14 @@ fun SettingsScreen(
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text(nomiString("Settings")) },
+                title = { Text(nomiString("Settings"), modifier = Modifier.semantics { heading() }) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        FilledTonalIconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, nomiString("Back"))
+                        }
+                    }
+                },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = pageContainerColor,
@@ -121,16 +141,11 @@ fun SettingsScreen(
                     )
                 }
             }
-            settingsGroup(title = { nomiString("You") }, key = "you", rows = listOf(
-                {
-                SettingsLink(
-                    icon = { Icon(Icons.Default.Person, contentDescription = null) },
-                    title = nomiString("Profile & goal"),
-                    supporting = nomiString("Birthday, height, weight, activity and goal"),
-                    onClick = onProfile,
-                    iconColor = MaterialTheme.colorScheme.primary,
-                )
-                },
+            item(key = "profile") {
+                SettingsOverviewHeading(nomiString("You"))
+                SettingsProfileCard(onProfile)
+            }
+            settingsGroup(key = "nutrition", rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.RestaurantMenu, contentDescription = null) },
@@ -160,12 +175,13 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("AI") }, key = "ai", rows = listOf(
+            settingsGroup(title = { nomiString("AI") }, key = "ai", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                     title = nomiString("AI provider"),
-                    supporting = state.aiSummary(),
+                    supporting = nomiString("Choose the AI that researches and logs your food."),
+                    status = state.aiSummary().takeIf(String::isNotBlank),
                     supportingColor = if (state.aiSetupNeeded) {
                         MaterialTheme.colorScheme.error
                     } else {
@@ -176,7 +192,7 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("Appearance & units") }, key = "appearance", rows = listOf(
+            settingsGroup(title = { nomiString("Appearance & units") }, key = "appearance", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.ColorLens, contentDescription = null) },
@@ -226,7 +242,7 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("Health & activity") }, key = "health", rows = listOf(
+            settingsGroup(title = { nomiString("Health & activity") }, key = "health", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.HealthAndSafety, contentDescription = null) },
@@ -257,7 +273,7 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("Reminders") }, key = "reminders", rows = state.reminders.mapIndexed { index, reminder ->
+            settingsGroup(title = { nomiString("Reminders") }, key = "reminders", sectionHeader = { SettingsOverviewHeading(it) }, rows = state.reminders.mapIndexed { index, reminder ->
                 val row: @Composable () -> Unit = {
                     ToggleSetting(
                         icon = { Icon(Icons.Default.Notifications, contentDescription = null) },
@@ -273,7 +289,7 @@ fun SettingsScreen(
                 }
                 row
             })
-            settingsGroup(title = { nomiString("Your data") }, key = "data", rows = listOf(
+            settingsGroup(title = { nomiString("Your data") }, key = "data", sectionHeader = { SettingsOverviewHeading(it) }, rows = listOf(
                 {
                 SettingsLink(
                     icon = { Icon(Icons.Default.Description, contentDescription = null) },
@@ -334,6 +350,7 @@ fun SettingsScreen(
     when (picker) {
         SettingPicker.Theme -> ChoiceSheet(
             title = nomiString("Theme"),
+            icon = Icons.Default.ColorLens,
             choices = ThemeMode.entries.map { it.localizedDisplayName() },
             selectedIndex = ThemeMode.entries.indexOf(state.themeMode),
             onSelect = { onThemeModeChanged(ThemeMode.entries[it]); picker = null },
@@ -342,6 +359,7 @@ fun SettingsScreen(
 
         SettingPicker.Units -> ChoiceSheet(
             title = nomiString("Units"),
+            icon = Icons.Default.Straighten,
             choices = UnitSystem.entries.map { it.localizedDisplayName() },
             selectedIndex = UnitSystem.entries.indexOf(state.unitSystem),
             onSelect = { onUnitSystemChanged(UnitSystem.entries[it]); picker = null },
@@ -350,6 +368,7 @@ fun SettingsScreen(
 
         SettingPicker.GoalsStyle -> ChoiceSheet(
             title = nomiString("Goals view"),
+            icon = Icons.Default.DonutLarge,
             choices = GoalsCardStyle.entries.map { it.localizedDisplayName() },
             selectedIndex = GoalsCardStyle.entries.indexOf(state.goalsCardStyle),
             onSelect = { onGoalsCardStyleChanged(GoalsCardStyle.entries[it]); picker = null },
@@ -360,6 +379,7 @@ fun SettingsScreen(
         // finds their language in a list they cannot otherwise read.
         SettingPicker.Language -> ChoiceSheet(
             title = nomiString("Language"),
+            icon = Icons.Default.Translate,
             choices = NomiLanguage.entries.map { it.nativeName },
             selectedIndex = NomiLanguage.entries.indexOf(state.language),
             onSelect = { onLanguageChanged(NomiLanguage.entries[it]); picker = null },
@@ -370,7 +390,58 @@ fun SettingsScreen(
     }
 }
 
-/** The official Material time picker, prefilled with the time the reminder currently uses. */
+@Composable
+private fun SettingsOverviewHeading(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        HorizontalDivider(modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun SettingsProfileCard(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = colors.primary,
+                contentColor = colors.onPrimary,
+            ) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Person, contentDescription = null)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(nomiString("Profile & goal"), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    nomiString("Birthday, height, weight, activity and goal"),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReminderTimeDialog(
@@ -393,6 +464,7 @@ private fun ReminderTimeDialog(
         confirmLabel = nomiString("Save"),
         onConfirm = { onConfirm(state.hour, state.minute) },
         dismissLabel = nomiString("Cancel"),
+        containerColor = settingsPageColor(),
     ) {
         // The picker is wider than the dialog's text column, so it centres in the body
         // instead of hanging off the left edge.
@@ -412,16 +484,19 @@ private fun ReminderTimeDialog(
 @Composable
 private fun ChoiceSheet(
     title: String,
+    icon: ImageVector,
     choices: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    NomiSheet(onDismissRequest = onDismiss) {
-        NomiSheetHeader(title = title)
+    NomiSheet(onDismissRequest = onDismiss, containerColor = settingsPageColor()) {
+        NomiSheetHeader(title = title, icon = icon)
+        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
         Column(
             modifier = Modifier
-                .padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp)
                 .selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

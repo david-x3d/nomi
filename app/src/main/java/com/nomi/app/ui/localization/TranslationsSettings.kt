@@ -509,6 +509,17 @@ internal val settingsTranslations: Map<String, NomiTranslation> = mapOf(
         sv = "AI",
         tr = "Yapay zekâ",
     ),
+    "Choose the AI that researches and logs your food." to NomiTranslation(
+        de = "Wähle die KI, die deine Lebensmittel recherchiert und erfasst.",
+        es = "Elige la IA que investiga y registra tus alimentos.",
+        fr = "Choisis l’IA qui recherche et enregistre tes aliments.",
+        it = "Scegli l’IA che cerca e registra i tuoi alimenti.",
+        nl = "Kies de AI die je eten opzoekt en bijhoudt.",
+        pt = "Escolhe a IA que pesquisa e regista os teus alimentos.",
+        sq = "Zgjidh AI-në që kërkon dhe regjistron ushqimet e tua.",
+        sv = "Välj vilken AI som söker efter och loggar din mat.",
+        tr = "Yiyeceklerini araştıran ve kaydeden yapay zekâyı seç.",
+    ),
     "AI provider" to NomiTranslation(
         de = "KI-Anbieter",
         es = "Proveedor de IA",

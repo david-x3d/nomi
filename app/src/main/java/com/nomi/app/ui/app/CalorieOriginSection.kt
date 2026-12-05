@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -278,7 +278,7 @@ private fun NutritionOrigin?.icon(): ImageVector = when (this) {
     NutritionOrigin.LABEL_PHOTO -> Icons.Default.PhotoCamera
     NutritionOrigin.AI_ESTIMATE -> Icons.Default.AutoAwesome
     NutritionOrigin.FOOD_LIBRARY -> Icons.Default.Inventory2
-    NutritionOrigin.MANUAL -> Icons.Default.Edit
+    NutritionOrigin.MANUAL -> Icons.Default.Notes
     NutritionOrigin.SHARED -> Icons.Default.Nfc
     NutritionOrigin.SAVED_VALUES, null -> Icons.Default.Storage
 }

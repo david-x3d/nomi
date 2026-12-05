@@ -13,6 +13,14 @@ internal val todayTranslations: Map<String, NomiTranslation> = mapOf(
         nl = "Naar vandaag", pt = "Ir para hoje", sq = "Shko te sot", sv = "Gå till idag",
         tr = "Bugüne git",
     ),
+    "Type" to NomiTranslation(
+        de = "Tippen", es = "Escribir", fr = "Saisir", it = "Scrivi",
+        nl = "Typen", pt = "Escrever", sq = "Shkruaj", sv = "Skriv", tr = "Yaz",
+    ),
+    "Voice" to NomiTranslation(
+        de = "Spracheingabe", es = "Voz", fr = "Voix", it = "Voce",
+        nl = "Spraak", pt = "Voz", sq = "Zëri", sv = "Röst", tr = "Ses",
+    ),
     "Previous day" to NomiTranslation(
         de = "Vorheriger Tag", es = "Día anterior", fr = "Jour précédent", it = "Giorno precedente",
         nl = "Vorige dag", pt = "Dia anterior", sq = "Dita e mëparshme", sv = "Föregående dag",

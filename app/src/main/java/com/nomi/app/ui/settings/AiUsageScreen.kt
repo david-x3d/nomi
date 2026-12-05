@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -45,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +66,7 @@ import com.nomi.app.ai.usage.AiUsageRecentEvent
 import com.nomi.app.ai.usage.AiUsageResolutionKind
 import com.nomi.app.ai.usage.AiUsageSummary
 import com.nomi.app.data.preferences.AiUsagePreferences
+import com.nomi.app.ui.components.NomiDialog
 import com.nomi.app.ui.components.ExpressiveBadgeStyle
 import com.nomi.app.ui.components.NomiCard
 import com.nomi.app.ui.components.NomiExpressiveBadge
@@ -271,30 +270,22 @@ fun AiUsageScreen(
     }
 
     if (confirmClear) {
-        AlertDialog(
+        NomiDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text(nomiString("Clear usage history?")) },
-            text = {
-                Text(
-                    nomiString("This resets local token and cost counters. Your food diary and API keys are not affected."),
-                )
+            title = nomiString("Clear usage history?"),
+            icon = Icons.Default.DeleteOutline,
+            subtitle = nomiString(
+                "This resets local token and cost counters. Your food diary and API keys are not affected.",
+            ),
+            confirmLabel = nomiString("Clear"),
+            onConfirm = {
+                confirmClear = false
+                onClearHistory()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmClear = false
-                        onClearHistory()
-                    },
-                ) {
-                    Text(nomiString("Clear"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) {
-                    Text(nomiString("Cancel"))
-                }
-            },
-        )
+            dismissLabel = nomiString("Cancel"),
+            destructive = true,
+            containerColor = settingsPageColor(),
+        ) {}
     }
 }
 

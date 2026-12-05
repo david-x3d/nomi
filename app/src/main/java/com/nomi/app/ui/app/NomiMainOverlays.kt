@@ -20,11 +20,9 @@ import androidx.compose.ui.res.booleanResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nomi.app.R
-import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.data.share.ShareReceiveFailure
 import com.nomi.app.ui.localization.fillTemplate
 import com.nomi.app.ui.localization.nomiString
-import com.nomi.app.ui.logging.FoodLoggingUiState
 import com.nomi.app.ui.logging.PortionEditSheet
 import com.nomi.app.ui.settings.AiProviderEditorScreen
 import com.nomi.app.ui.settings.AiProviderEditorState
@@ -253,29 +251,10 @@ internal fun AiProviderEditorPage(
     )
 }
 
-/** The two editors that can sit on top of a preview: one item's numbers, or its portion. */
+/** Portion corrections remain available while reviewing a typed meal. */
 @Composable
-internal fun LoggingEditingOverlays(
-    viewModel: AppViewModel,
-    editedItemIndex: Int?,
-    onEditFinished: () -> Unit,
-) {
-    val loggingState by viewModel.loggingState.collectAsStateWithLifecycle()
+internal fun LoggingEditingOverlays(viewModel: AppViewModel) {
     val portionEditState by viewModel.portionEditState.collectAsStateWithLifecycle()
-
-    editedItemIndex?.let { index ->
-        val preview = loggingState as? FoodLoggingUiState.Preview
-        preview?.analysis?.items?.getOrNull(index)?.let { item: AnalyzedFoodItem ->
-            AnalyzedItemEditDialog(
-                item = item,
-                onDismiss = onEditFinished,
-                onSave = {
-                    viewModel.updatePreviewItem(index, it)
-                    onEditFinished()
-                },
-            )
-        }
-    }
     portionEditState?.let { state ->
         PortionEditSheet(
             state = state,

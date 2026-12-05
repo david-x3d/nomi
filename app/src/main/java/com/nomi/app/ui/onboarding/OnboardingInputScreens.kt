@@ -29,13 +29,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.DirectionsWalk
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Female
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Grain
@@ -320,7 +320,7 @@ internal fun EnergySexScreen(
         SelectionCard(
             title = nomiString("Set calories manually instead"),
             description = nomiString("Skip the equation and enter a daily calorie target you already use."),
-            icon = Icons.Outlined.Edit,
+            icon = Icons.Outlined.Tune,
             selected = state.draft.energySex == EnergySex.MANUAL,
             onClick = { actions.selectEnergySex(EnergySex.MANUAL) },
             testTag = "energy_manual",

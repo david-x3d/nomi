@@ -1,5 +1,6 @@
 package com.nomi.app.ui.app
 
+import android.widget.Toast
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -47,8 +48,7 @@ import com.nomi.app.data.preferences.WeightUnitPreference
 import com.nomi.app.di.AppContainer
 import com.nomi.app.integration.health.NomiHealthFeatures
 import com.nomi.app.integration.nfc.NomiShareReader
-import com.nomi.app.ui.capture.BarcodeAmountSheet
-import com.nomi.app.integration.camera.MealImagePreprocessor
+import com.nomi.app.ui.capture.ScanAmountSheet
 import com.nomi.app.ui.capture.PhotoCaptureSubject
 import com.nomi.app.ui.feedback.rememberNomiHaptics
 import com.nomi.app.ui.library.LibraryItemKind
@@ -63,7 +63,6 @@ import com.nomi.app.ui.share.NomiShareCoordinator
 import com.nomi.app.ui.theme.nomiFadeMotionSpec
 import com.nomi.app.ui.theme.nomiPageMotionSpec
 import com.nomi.app.ui.today.AddFoodMethod
-import com.nomi.app.ui.today.LoggedAmountEditDialog
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -159,13 +158,16 @@ private fun NomiMain(
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
-    val barcodeAmountState by viewModel.barcodeAmountState.collectAsStateWithLifecycle()
-    val loggedAmountEditState by viewModel.loggedAmountEditState.collectAsStateWithLifecycle()
     val notificationPermissionMessage = nomiString("Notification permission is needed for reminders")
+    val foodSavedMessage by rememberUpdatedState(nomiString("Food added"))
+    var activeToast by remember { mutableStateOf<Toast?>(null) }
+    fun showToast(message: String) {
+        activeToast?.cancel()
+        activeToast = Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).also { it.show() }
+    }
 
     var libraryKind by rememberSaveable { mutableStateOf(LibraryItemKind.RECENT) }
     val providerSession = remember { AiProviderEditorSession() }
-    var editedItemIndex by remember { mutableStateOf<Int?>(null) }
     var showWeightDialog by remember { mutableStateOf(false) }
     var backupInspection by remember { mutableStateOf<BackupInspection?>(null) }
     var pendingReminderIndex by remember { mutableStateOf<Int?>(null) }
@@ -216,9 +218,14 @@ private fun NomiMain(
             when (event) {
                 AppEvent.FoodSaved -> {
                     haptics.confirmed()
+                    showToast(foodSavedMessage)
                     navController.popBackStack(Routes.HOME, inclusive = false)
                 }
                 AppEvent.OnboardingSaved -> Unit
+                is AppEvent.Confirmation -> {
+                    haptics.confirmed()
+                    showToast(NomiTranslations.localizeMessage(event.text, language))
+                }
                 is AppEvent.Message -> snackbarHostState.showSnackbar(
                     NomiTranslations.localizeMessage(event.text, language),
                 )
@@ -292,7 +299,6 @@ private fun NomiMain(
                     onUndoDeleteFood = viewModel::undoDeletedFoodLog,
                     onDuplicateFood = viewModel::duplicateFoodLog,
                     onFavoriteFood = viewModel::favoriteFoodLog,
-                    onEditFoodAmount = viewModel::startLoggedAmountEdit,
                     onVoiceTranscription = { text ->
                         viewModel.beginLogging(AddFoodMethod.VOICE, text)
                         viewModel.analyzeText()
@@ -300,7 +306,8 @@ private fun NomiMain(
                     onAddFood = { method ->
                         when (method) {
                             AddFoodMethod.TYPE -> {
-                                viewModel.beginLogging(method)
+                                viewModel.showManualLogging(prefillName = "")
+                                navController.navigate(Routes.LOGGING)
                             }
                             // Dictation happens in the bar at the bottom of the Today page,
                             // so there is nothing to navigate to.
@@ -388,7 +395,6 @@ private fun NomiMain(
                     onRetry = viewModel::retryAnalysis,
                     onManual = { viewModel.showManualLogging() },
                     onManualDraftChanged = viewModel::updateManualDraft,
-                    onEditItem = { editedItemIndex = it },
                     onChangePortion = viewModel::beginPortionEdit,
                     onRemoveItem = viewModel::removePreviewItem,
                     onConfirm = viewModel::confirmLogging,
@@ -416,32 +422,17 @@ private fun NomiMain(
 
     UpdateDialogHost(viewModel)
 
-    loggedAmountEditState?.let { state ->
-        LoggedAmountEditDialog(
-            state = state,
-            onAmountChanged = viewModel::updateLoggedAmountInput,
-            onCorrectionChanged = viewModel::updateLoggedAmountCorrection,
-            onInterpretCorrection = viewModel::interpretLoggedAmountCorrection,
-            onConfirm = viewModel::applyLoggedAmountEdit,
-            onDismiss = viewModel::dismissLoggedAmountEdit,
+    val scanAmount by viewModel.scanAmountState.collectAsStateWithLifecycle()
+    scanAmount?.let { amount ->
+        ScanAmountSheet(
+            state = amount,
+            onAmountChanged = viewModel::updateScanAmount,
+            onAdd = viewModel::confirmScanAmount,
+            onDismiss = viewModel::dismissLoggingDraft,
         )
     }
 
-    barcodeAmountState?.let { state ->
-        BarcodeAmountSheet(
-            state = state,
-            onAmountChanged = viewModel::updateBarcodeAmount,
-            onUnitChanged = viewModel::updateBarcodeUnit,
-            onCalculate = viewModel::confirmBarcodeAmount,
-            onDismiss = viewModel::cancelBarcodeAmount,
-        )
-    }
-
-    LoggingEditingOverlays(
-        viewModel = viewModel,
-        editedItemIndex = editedItemIndex,
-        onEditFinished = { editedItemIndex = null },
-    )
+    LoggingEditingOverlays(viewModel)
 
     if (showWeightDialog) {
         val preferences by viewModel.preferences.collectAsStateWithLifecycle()
