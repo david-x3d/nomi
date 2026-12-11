@@ -392,7 +392,8 @@ internal fun TodayAddFoodSheet(
             AddFoodTile(Icons.Default.Keyboard, nomiString("Type"), colors.secondaryContainer, Modifier.weight(1f)) {
                 select(onType)
             }
-            AddFoodTile(Icons.Default.Mic, nomiString("Voice"), colors.secondaryContainer, Modifier.weight(1f)) {
+            val voiceLabel = if (nomiLocale().language == "de") "Sprach-\neingabe" else nomiString("Voice")
+            AddFoodTile(Icons.Default.Mic, voiceLabel, colors.secondaryContainer, Modifier.weight(1f)) {
                 select(onVoice)
             }
             AddFoodTile(Icons.Default.CameraAlt, nomiString("Photo"), colors.primaryContainer, Modifier.weight(1f)) {
