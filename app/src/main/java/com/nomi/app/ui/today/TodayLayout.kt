@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nomi.app.ui.components.NomiFox
 import com.nomi.app.ui.components.NomiFoxMood
 import com.nomi.app.ui.components.NomiIcons
@@ -370,12 +372,20 @@ internal fun TodayJournalSummary(state: TodayUiState, onGoals: () -> Unit) {
             Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            for ((label, macro, color) in macros) {
+            for ((index, entry) in macros.withIndex()) {
+                val (label, macro, color) = entry
                 val progress by animateFloatAsState(
                     macro.fraction, animationSpec = nomiProgressMotionSpec(), label = label,
                 )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                val weight = if (index == 1 && nomiLocale().language == "de") 1.5f else 1f
+                Column(Modifier.weight(weight), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize),
+                    )
                     Text("${macro.consumedGrams.roundToInt().formatted(nomiLocale())} g", style = MaterialTheme.typography.titleLarge)
                     Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(5.dp)
                         .clip(CircleShape).background(color.copy(alpha = 0.13f))) {
