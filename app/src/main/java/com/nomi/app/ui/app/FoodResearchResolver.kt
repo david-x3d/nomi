@@ -47,19 +47,29 @@ internal class FoodResearchResolver(
         onResearch: () -> Unit,
         research: suspend (ParsedFoodIntent) -> FoodAnalysis,
     ): FoodAnalysis {
-        if (menuDishes == null) {
-            recent.get(key)?.let { return cached("5-minute exact-input cache", it) }
-            // Both caches are keyed on the typed text alone, so a repeated entry is answered
-            // before the interpretation model is asked anything.
+        // A scanned menu can supply a portion that isn't in the text. Never share it with
+        // plain text entries, even if the dish names match exactly.
+        if (menuDishes != null) return resolveMeal(text, menuDishes, key, onResearch, research)
+        return recent.getOrResolve(key, onHit = { cached("5-minute exact-input cache", it) }) {
             repository.cachedFoodResearch(key)?.let {
                 debug.recordRoute(
                     route = NutritionRoute.NEW_RESEARCH,
                     decision = NutritionRoute.Decision.LOCAL,
                     detail = "Validated 21-day food research cache hit",
                 )
-                return cached("21-day validated research cache", it)
+                return@getOrResolve cached("21-day validated research cache", it)
             }
+            resolveMeal(text, null, key, onResearch, research)
         }
+    }
+
+    private suspend fun resolveMeal(
+        text: String,
+        menuDishes: List<MenuDish>?,
+        key: FoodAnalysisCacheKey,
+        onResearch: () -> Unit,
+        research: suspend (ParsedFoodIntent) -> FoodAnalysis,
+    ): FoodAnalysis {
         val intent = try {
             val parsed = interpret(text)
             menuDishes?.let { UserQuantityResolver.applyMenuQuantities(it, parsed) } ?: parsed
@@ -90,7 +100,6 @@ internal class FoodResearchResolver(
                 overallConfidence = listOfNotNull(1.0, researched.overallConfidence).minOrNull(),
             )
         }
-        recent.put(key, analysis)
         if (menuDishes == null) repository.cacheFoodResearch(key, analysis)
         analysis.items.forEachIndexed { index, item ->
             if (index in partial.resolvedByIndex) return@forEachIndexed

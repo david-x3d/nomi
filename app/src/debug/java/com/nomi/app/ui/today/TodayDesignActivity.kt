@@ -32,6 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ui.logging.FoodLoggingUiState
+import com.nomi.app.ui.library.LibraryItemKind
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.nomi.app.ui.settings.ThemeMode
+import com.nomi.app.ui.localization.LocalNomiLanguage
 import com.nomi.app.BuildConfig
 import com.nomi.app.ui.app.NomiFoodDetailScreen
 import com.nomi.app.ui.settings.SettingsScreen
@@ -92,11 +96,43 @@ private fun TodayDesignPicker() {
 
 @Composable
 private fun TodayDesign(layout: TodayLayout) {
+    var settings by remember {
+        val defaults = SettingsUiState(appVersion = BuildConfig.VERSION_NAME, dynamicColor = false)
+        mutableStateOf(defaults.copy(
+            nutritionTargets = defaults.nutritionTargets.copy(calories = sampleDay.calorieTarget.toInt()),
+        ))
+    }
+    val dark = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    NomiTheme(darkTheme = dark, dynamicColor = settings.dynamicColor) {
+        CompositionLocalProvider(LocalNomiLanguage provides settings.language) {
+            Surface(Modifier.fillMaxSize()) {
+                PreviewJournal(layout, settings) { settings = it }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewJournal(
+    layout: TodayLayout,
+    settings: SettingsUiState,
+    onSettings: (SettingsUiState) -> Unit,
+) {
     var dayOffset by rememberSaveable { mutableStateOf(0L) }
     var draft by rememberSaveable { mutableStateOf("") }
     var demoInput by rememberSaveable { mutableStateOf<String?>(null) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showProgress by rememberSaveable { mutableStateOf(false) }
+    var review by rememberSaveable { mutableStateOf<ReviewScreen?>(null) }
+    var kind by rememberSaveable { mutableStateOf(LibraryItemKind.RECENT) }
+    review?.let {
+        ScreenReviews(onBack = { review = null }, initialScreen = it, libraryKind = kind)
+        return
+    }
     var detailId by rememberSaveable { mutableStateOf<Long?>(null) }
     BackHandler(enabled = showSettings || showProgress || detailId != null) {
         showSettings = false
@@ -104,7 +140,7 @@ private fun TodayDesign(layout: TodayLayout) {
         detailId = null
     }
     if (showSettings) {
-        SettingsDesign(onBack = { showSettings = false })
+        SettingsDesign(settings, onSettings, onBack = { showSettings = false })
         return
     }
     if (showProgress) {
@@ -169,7 +205,21 @@ private fun TodayDesign(layout: TodayLayout) {
                 onEditText = {},
                 onEditPreview = {},
                 onDismissDraft = { draft = "" },
-                onQuickMethod = {},
+                onOpenHistory = { review = ReviewScreen.HISTORY },
+                onQuickMethod = { method ->
+                    when (method) {
+                        AddFoodMethod.TYPE -> review = ReviewScreen.MANUAL
+                        AddFoodMethod.RECENT, AddFoodMethod.FAVORITES, AddFoodMethod.SAVED_MEALS -> {
+                            kind = when (method) {
+                                AddFoodMethod.FAVORITES -> LibraryItemKind.FAVORITE
+                                AddFoodMethod.SAVED_MEALS -> LibraryItemKind.SAVED_MEAL
+                                else -> LibraryItemKind.RECENT
+                            }
+                            review = ReviewScreen.LIBRARY
+                        }
+                        else -> Unit
+                    }
+                },
                 layout = layout,
                 onOpenProgress = if (menuNavigation) ({ showProgress = true }) else null,
                 onOpenSettings = if (menuNavigation) ({ showSettings = true }) else null,
@@ -190,26 +240,28 @@ private fun TodayDesign(layout: TodayLayout) {
 }
 
 @Composable
-private fun SettingsDesign(onBack: () -> Unit) {
-    var state by remember { mutableStateOf(SettingsUiState(appVersion = BuildConfig.VERSION_NAME)) }
+private fun SettingsDesign(
+    state: SettingsUiState,
+    update: (SettingsUiState) -> Unit,
+    onBack: () -> Unit,
+) {
     SettingsScreen(
         state = state,
-        onThemeModeChanged = { state = state.copy(themeMode = it) },
-        onDynamicColorChanged = { state = state.copy(dynamicColor = it) },
-        onLanguageChanged = { state = state.copy(language = it) },
-        onUnitSystemChanged = { state = state.copy(unitSystem = it) },
-        onActivityTargetAdjustmentChanged = { state = state.copy(activityTargetAdjustment = it) },
+        onThemeModeChanged = { update(state.copy(themeMode = it)) },
+        onDynamicColorChanged = { update(state.copy(dynamicColor = it)) },
+        onLanguageChanged = { update(state.copy(language = it)) },
+        onUnitSystemChanged = { update(state.copy(unitSystem = it)) },
+        onActivityTargetAdjustmentChanged = { update(state.copy(activityTargetAdjustment = it)) },
         onProfile = {},
         onNutrition = {},
         onMicronutrients = {},
         onAi = {},
         onHealthConnect = {},
         onReminderChanged = { index, enabled ->
-            state = state.copy(reminders = state.reminders.mapIndexed { position, reminder ->
+            update(state.copy(reminders = state.reminders.mapIndexed { position, reminder ->
                 if (position == index) reminder.copy(enabled = enabled) else reminder
-            })
+            }))
         },
-        onGoalsCardStyleChanged = { state = state.copy(goalsCardStyle = it) },
         onReminderTimeChanged = { _, _, _ -> },
         onExport = {},
         onExportDiary = {},

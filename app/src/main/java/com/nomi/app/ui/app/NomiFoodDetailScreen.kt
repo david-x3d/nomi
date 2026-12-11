@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,7 +68,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
@@ -92,7 +90,6 @@ import com.nomi.app.ui.components.expressiveGroupedTileShape
 import com.nomi.app.ui.components.nomiCardBorder
 import com.nomi.app.ui.components.nomiCardContainerColor
 import com.nomi.app.ui.components.nomiCardElevation
-import com.nomi.app.ui.theme.LocalPitchBlackSurfaces
 import com.nomi.app.ui.components.nomiCardShape
 import com.nomi.app.ui.format.quantityDisplay
 import com.nomi.app.ui.localization.nomiFormat
@@ -102,6 +99,7 @@ import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.profile.localizedName
 import com.nomi.app.ui.settings.settingsPageColor
 import com.nomi.app.ui.today.FoodActionSheet
+import com.nomi.app.ui.today.formatted
 import com.nomi.app.ui.today.MealCategory
 import com.nomi.app.ui.today.TodayFoodEntry
 import java.time.format.DateTimeFormatter
@@ -130,7 +128,7 @@ fun NomiFoodDetailScreen(
                 title = {
                     Text(
                         text = nomiString("Nutrition details"),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
                 },
@@ -348,8 +346,7 @@ private fun LoadingNutrition(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun detailTileColor(): Color =
-    if (LocalPitchBlackSurfaces.current) nomiCardContainerColor() else MaterialTheme.colorScheme.surfaceBright
+private fun detailTileColor(): Color = nomiCardContainerColor()
 
 @Composable
 private fun NutritionContent(
@@ -372,21 +369,14 @@ private fun NutritionContent(
                 enabledMicronutrients = enabledMicronutrients,
             )
         }
-        item(key = "explanation") {
-            EstimateExplanationCard(entry)
+        if (entry.isEstimated || entry.confidence != null) {
+            item(key = "explanation") { EstimateExplanationCard(entry) }
         }
-        item(key = "items") {
-            ItemAndSourceCard(
-                entry = entry,
-                enabledMicronutrients = enabledMicronutrients,
-            )
+        if (entry.groupItems.size > 1) {
+            item(key = "items") { GroupedItemsCard(entry, enabledMicronutrients) }
         }
-        item(key = "calorie-origin") {
-            CalorieOriginSection(entry = entry)
-        }
-        item(key = "references") {
-            ReferencesCard(entry = entry)
-        }
+        item(key = "references") { ReferencesCard(entry = entry) }
+        item(key = "calorie-origin") { CalorieOriginSection(entry = entry) }
     }
 }
 
@@ -449,46 +439,26 @@ private fun NutritionSummaryCard(
     val metrics = nutritionMetrics(entry, enabledMicronutrients)
     val colors = MaterialTheme.colorScheme
     val locale = nomiLocale()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = colors.primaryContainer,
-            contentColor = colors.onPrimaryContainer,
-        ) {
+    val breakdown = remember(entry) { entry.calorieBreakdown() }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLow,
+        border = nomiCardBorder(),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.primary,
-                    contentColor = colors.onPrimary,
-                ) {
-                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                        Icon(NomiIcons.Flame, contentDescription = null, modifier = Modifier.size(22.dp))
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(nomiString("Calories"), style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        text = nomiFormat("{0} kcal", formatNumber(entry.calories.roundToInt().toDouble(), locale)),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                Icon(NomiIcons.Flame, nomiString("Calories"), Modifier.size(28.dp), tint = colors.primary)
+                Text(
+                    nomiFormat("{0} kcal", entry.calories.roundToInt().formatted(locale)),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
             }
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            color = detailTileColor(),
-            border = nomiCardBorder(),
-        ) {
-            Box(Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
-                CenteredNutrientGrid(metrics, rowSpacing = 10.dp)
-            }
+            if (breakdown.macros.isNotEmpty()) CompositionBar(breakdown)
+            CenteredNutrientGrid(metrics, rowSpacing = 14.dp)
         }
     }
 }
@@ -586,7 +556,7 @@ private fun NutrientMetric(
     ) {
         Text(
             text = metric.amount?.let { "${formatNumber(it, locale)} ${metric.unit}" } ?: "—",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
         )
         Row(
@@ -723,203 +693,6 @@ private fun GroupedItemsCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ItemAndSourceCard(
-    entry: TodayFoodEntry,
-    enabledMicronutrients: List<Micronutrient>,
-) {
-    if (entry.groupItems.size > 1) {
-        GroupedItemsCard(
-            entry = entry,
-            enabledMicronutrients = enabledMicronutrients,
-        )
-        return
-    }
-    var expanded by rememberSaveable(entry.id) { mutableStateOf(true) }
-    val locale = nomiLocale()
-    val quantityText = entry.quantityDisplay(locale).withContext
-    val contentSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
-    val contentEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val sourceHostname = remember(entry.sourceUrl) {
-        WebsiteFaviconUrl.normalizePublicHttpsHostname(entry.sourceUrl)
-    }
-    // With no cited page the block used to sit behind a placeholder globe, even when the
-    // research had leant on one site throughout. That site is shown instead - as the page Nomi
-    // spent its time on, never as the source of the numbers.
-    val leadingSiteUrl = remember(entry.sourceUrl, entry.citedSourceUrls) {
-        entry.sourceUrl?.takeIf { WebsiteFaviconUrl.normalizePublicHttpsHostname(it) != null }
-            ?: entry.mostConsultedUrl()
-    }
-    val leadingSiteHost = remember(leadingSiteUrl) {
-        WebsiteFaviconUrl.normalizePublicHttpsHostname(leadingSiteUrl)
-    }
-    val sourceLabel = entry.sourceName?.takeIf { it.isNotBlank() }?.let { nomiMessage(it) }
-        ?: if (entry.isEstimated) {
-            nomiString("Nomi estimate")
-        } else {
-            nomiString("Manually logged")
-        }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = nomiCardShape(26.dp),
-        color = detailTileColor(),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = nomiCardBorder(),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 18.dp, vertical = 17.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = nomiString("Items & source"),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = nomiFormat("1 item • {0}", sourceLabel),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) {
-                        nomiString("Collapse item details")
-                    } else {
-                        nomiString("Expand item details")
-                    },
-                )
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(animationSpec = contentEffectsSpec) +
-                    expandVertically(animationSpec = contentSpatialSpec),
-                exit = fadeOut(animationSpec = contentEffectsSpec) +
-                    shrinkVertically(animationSpec = contentSpatialSpec),
-            ) {
-                Column(
-                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = entry.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = quantityText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = "${entry.calories.roundToInt()} kcal",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.52f),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = nomiString("Nutrition source"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                WebsiteFavicon(
-                                    sourceUrl = leadingSiteUrl,
-                                    size = 34.dp,
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = sourceLabel,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    sourceHostname?.let { hostname ->
-                                        Text(
-                                            text = hostname,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                            // Named rather than shown as a bare hostname, because these values
-                            // did not come off that page: the research read it, then estimated.
-                            if (sourceHostname == null) {
-                                SourceFactLine(
-                                    label = nomiString("Mainly checked"),
-                                    value = leadingSiteHost,
-                                )
-                            }
-                            // What the page itself said, which is the part that makes the number
-                            // checkable: the product it names, and the amount its values describe.
-                            SourceFactLine(
-                                label = nomiString("Product on the page"),
-                                value = entry.sourceProductName?.takeIf { it.isNotBlank() },
-                            )
-                            SourceFactLine(
-                                label = nomiString("Values are per"),
-                                value = entry.sourceServingText(locale),
-                            )
-                            if (entry.sourceProductName.isNullOrBlank() &&
-                                entry.sourceServingText(locale) == null
-                            ) {
-                                Text(
-                                    text = if (entry.isEstimated) {
-                                        nomiString(
-                                            "Nomi worked this out from your description rather " +
-                                                "than from a published table.",
-                                        )
-                                    } else {
-                                        nomiString("No source page recorded these values.")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun EstimateExplanationCard(entry: TodayFoodEntry) {
     val locale = nomiLocale()
@@ -948,35 +721,29 @@ private fun EstimateExplanationCard(entry: TodayFoodEntry) {
             amountDetail,
         )
     }
-    // The section name sits above the card the way "References" does, so the card itself opens
-    // on the confidence ring instead of repeating its own title.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = nomiString("Nomi’s thought process"),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .padding(start = 4.dp)
-                .semantics { heading() },
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = nomiCardShape(26.dp),
-            color = detailTileColor(),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = nomiCardBorder(),
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                ConfidenceHeader(confidence = entry.confidence, isEstimated = entry.isEstimated)
-                Text(
-                    text = explanation,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+    var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = detailTileColor(),
+        border = nomiCardBorder(),
+        onClick = { expanded = !expanded },
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    ConfidenceHeader(confidence = entry.confidence, isEstimated = entry.isEstimated)
+                }
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    nomiString(if (expanded) "Collapse" else "Expand"),
                 )
-
+            }
+            AnimatedVisibility(visible = expanded) {
+                Text(
+                    explanation, Modifier.padding(top = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -1009,31 +776,6 @@ internal fun TodayFoodEntry.mostConsultedUrl(): String? {
  * the source breakdown existed. It is deliberately not defaulted to "100 g": a guessed basis is
  * worse than an absent one, because it invites arithmetic that was never done.
  */
-private fun TodayFoodEntry.sourceServingText(locale: Locale): String? {
-    val quantity = sourceServingQuantity?.takeIf { it.isFinite() && it > 0.0 } ?: return null
-    val unit = sourceServingUnit?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return "${formatNumber(quantity, locale)} $unit"
-}
-
-@Composable
-private fun SourceFactLine(label: String, value: String?) {
-    if (value.isNullOrBlank()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-    }
-}
-
-/** Confidence bands. 80 and above reads as trustworthy, below 50 as a rough guess. */
 private enum class ConfidenceBand { HIGH, MEDIUM, LOW }
 
 private fun confidenceBandFor(percent: Int): ConfidenceBand = when {
@@ -1162,22 +904,15 @@ private fun ConfidenceRing(percent: Int, color: Color) {
  */
 @Composable
 private fun ReferencesCard(entry: TodayFoodEntry) {
-    val references = remember(entry.citedSourceUrls) {
-        entry.citedSourceUrls
+    val references = remember(entry.sourceUrl, entry.citedSourceUrls) {
+        (listOfNotNull(entry.sourceUrl) + entry.citedSourceUrls)
             .mapNotNull { url ->
                 WebsiteFaviconUrl.normalizePublicHttpsHostname(url)?.let { host -> url to host }
             }
             .distinctBy { (_, host) -> host }
     }
-    // A manual entry never had sources and should not be asked about them. Anything Nomi
-    // produced does get the section, even with nothing to list, because "no sources" is an
-    // answer the reader needs and an empty space is not.
-    val nomiProduced = entry.isEstimated || !entry.sourceName.isNullOrBlank()
-    if (references.isEmpty() && !nomiProduced) return
-    if (references.isEmpty()) {
-        NoReferencesCard(isEstimated = entry.isEstimated)
-        return
-    }
+    // The origin section explains estimates and offline entries with no links.
+    if (references.isEmpty()) return
 
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
@@ -1257,60 +992,6 @@ private fun ReferencesCard(entry: TodayFoodEntry) {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/**
- * Says outright that nothing was cited.
- *
- * An estimate with no References section reads as a section that failed to load; saying Nomi did
- * not read a page is both true and the thing that tells you how much to trust the number.
- */
-@Composable
-private fun NoReferencesCard(isEstimated: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = nomiString("References"),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp),
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = nomiCardShape(26.dp),
-            color = detailTileColor(),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = nomiCardBorder(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ) {
-                    Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Text(
-                    text = if (isEstimated) {
-                        nomiString("No sources. Nomi estimated this from your description.")
-                    } else {
-                        nomiString("No sources were recorded for this entry.")
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

@@ -1,6 +1,5 @@
 package com.nomi.app.ui.today
 
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -20,13 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.CircularProgressIndicator
@@ -299,14 +296,7 @@ internal fun RestoringFoodRow(entry: TodayFoodEntry) {
     }
 }
 
-/**
- * A logged entry as a line of the page.
- *
- * The words behave like written text: touching them puts the caret where it was touched and
- * hands the line to the keyboard, so a wrong word is corrected where it stands. The calories
- * stay a separate target that opens the entry's details, and holding the line does the same,
- * because the numbers are a different subject from the sentence that produced them.
- */
+/** Tap the number for details, or the meal for actions. Edit keeps the tapped caret position. */
 @Composable
 private fun NotesFoodRow(
     entry: TodayFoodEntry,
@@ -332,11 +322,6 @@ private fun NotesFoodRow(
     val reduceMotion = animationsAreDisabled()
     var revealComplete by rememberSaveable(entry.id, originalDescription) { mutableStateOf(false) }
     val showOriginal = originalDescription != null && !reduceMotion && !revealComplete
-    val calorieAlpha by animateFloatAsState(
-        targetValue = if (showOriginal) 0f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 220, delayMillis = 130),
-        label = "Reveal nutrient value",
-    )
     val locale = nomiLocale()
     val isGrouped = entry.groupItems.size > 1
     val amountDisplay = remember(entry.amount, entry.unit, entry.grams, entry.amountText, locale) {
@@ -405,7 +390,7 @@ private fun NotesFoodRow(
                                 )
                             },
                         onTextLayout = { descriptionLayout = it },
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -414,7 +399,11 @@ private fun NotesFoodRow(
                         mutableStateOf<TextLayoutResult?>(null)
                     }
                     Text(
-                        text = amountDisplay,
+                        text = amountDisplay + "  ·  " + entry.time.format(
+                            remember(locale) { java.time.format.DateTimeFormatter.ofLocalizedTime(
+                                java.time.format.FormatStyle.SHORT,
+                            ).withLocale(locale) },
+                        ),
                         modifier = if (showOriginal) {
                             Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}
                         } else Modifier.pointerInput(entry.id, amountDisplay) {
@@ -442,25 +431,19 @@ private fun NotesFoodRow(
             }
             Text(
                 text = "${entry.calories.roundToInt()} kcal",
-                // The calorie count is a direct shortcut to details.
+                // Show the saved result immediately, even while the description is animating.
                 modifier = Modifier
-                    .graphicsLayer {
-                        alpha = calorieAlpha
-                        translationY = (1f - calorieAlpha) * 5.dp.toPx()
-                    }
-                    .then(
-                        if (showOriginal) Modifier.clearAndSetSemantics {} else Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = detailsLabel,
-                            onClick = onOpenDetails,
-                        ),
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = detailsLabel,
+                        onClick = onOpenDetails,
                     )
                     .heightIn(min = 44.dp)
                     .wrapContentHeight(Alignment.Top),
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End,
             )
         }
@@ -468,11 +451,13 @@ private fun NotesFoodRow(
             FoodActionSheet(
                 title = entry.name,
                 icon = Icons.Default.RestaurantMenu,
+                subtitle = "$amountDisplay  ·  ${entry.calories.roundToInt().formatted(locale)} kcal",
                 onDismiss = ::closeQuickActions,
             ) {
                 FoodActionMenuItem(
                     icon = Icons.Default.Info,
                     label = nomiString("Nutrition details"),
+                    emphasized = true,
                     onClick = {
                         closeQuickActions()
                         onOpenDetails()
@@ -487,7 +472,7 @@ private fun NotesFoodRow(
                     },
                 )
                 FoodActionMenuItem(
-                    icon = Icons.Default.Refresh,
+                    icon = Icons.Default.ContentCopy,
                     label = nomiString("Duplicate"),
                     onClick = {
                         closeQuickActions()

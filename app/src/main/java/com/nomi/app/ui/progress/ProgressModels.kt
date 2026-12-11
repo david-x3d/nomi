@@ -51,3 +51,14 @@ data class ProgressUiState(
     /** The milestone view of [streakDays]; derived so no caller can hold a stale copy. */
     val milestone: StreakMilestone get() = streakMilestone(streakDays)
 }
+
+/** The distance on the graph represents elapsed days, including gaps between weigh-ins. */
+internal fun weightChartPositions(points: List<WeightPoint>): List<Float> {
+    if (points.isEmpty()) return emptyList()
+    val first = points.first().date.toEpochDay()
+    val span = points.last().date.toEpochDay() - first
+    return points.mapIndexed { index, point ->
+        if (span > 0) (point.date.toEpochDay() - first).toFloat() / span
+        else index.toFloat() / points.lastIndex.coerceAtLeast(1)
+    }
+}

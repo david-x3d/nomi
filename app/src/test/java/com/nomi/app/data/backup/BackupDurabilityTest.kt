@@ -7,12 +7,10 @@ import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.MicronutrientPreferences
 import com.nomi.app.data.preferences.MicronutrientSetting
 import com.nomi.app.data.preferences.CalorieEstimateBias
-import com.nomi.app.data.preferences.GoalsCardStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -156,7 +154,7 @@ class BackupDurabilityTest {
                 sodiumEnabled = true,
             ),
             calorieEstimateBias = CalorieEstimateBias.OVERESTIMATE,
-            goalsCardStyle = GoalsCardStyle.RINGS,
+            goalsCardStyle = BackupGoalsCardStyleV1.RINGS,
         )
         val encoded = json.encodeToString(envelope(listOf(log(1, 1, 1)), preferences))
         val decoded = json.decodeFromString<BackupEnvelopeV1>(encoded)
@@ -164,7 +162,7 @@ class BackupDurabilityTest {
         assertEquals(1_500.0, p.micronutrients.sodiumMilligrams, 0.0)
         assertTrue(p.micronutrients.sodiumEnabled)
         assertEquals(CalorieEstimateBias.OVERESTIMATE, p.calorieEstimateBias)
-        assertEquals(GoalsCardStyle.RINGS, p.goalsCardStyle)
+        assertEquals(BackupGoalsCardStyleV1.RINGS, p.goalsCardStyle)
     }
 
     @Test
@@ -202,7 +200,7 @@ class BackupDurabilityTest {
         """.trimIndent()
         val decoded = json.decodeFromString<BackupEnvelopeV1>(legacy)
         assertEquals("de", decoded.payload.preferences.languageTag)
-        assertNotNull(decoded.payload.preferences.goalsCardStyle)
+        assertEquals(BackupGoalsCardStyleV1.BARS, decoded.payload.preferences.goalsCardStyle)
     }
 
     @Test

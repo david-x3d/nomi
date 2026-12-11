@@ -30,6 +30,17 @@ object LocalFoodIntentParser {
             """($foodNameSegment)$""",
     )
 
+    // One named food with a trailing measure. Mixed lists require the interpretation
+    // provider because quantity reconciliation normally binds amounts to the following food.
+    private val trailingMeasure = Regex(
+        """(?iu)^($foodNameSegment)[ \t]+(\d+(?:[.,]\d+)?)\s*(mg|kg|g|ml|cl|dl|l|oz|lbs?)$""",
+    )
+    private val ambiguousBeforeMeasure = setOf(
+        "of", "quarter", "third", "halb", "viertel", "drittel", "pro", "per", "je",
+        "or", "oder", "without", "ohne", "minus", "each", "à", "ca", "ca.", "about",
+        "et", "avec", "und", "y", "con", "e", "en", "met", "com", "dhe", "och", "ve",
+    )
+
     private val articles = setOf(
         "a", "an", "the",
         "ein", "eine", "einen", "einem", "einer", "eines", "der", "die", "das",
@@ -50,6 +61,19 @@ object LocalFoodIntentParser {
         if (text.isBlank() || text.length > MAX_INPUT_LENGTH) return null
 
         parseExplicitAmount(text)?.let { return it }
+        trailingMeasure.matchEntire(text)?.let { match ->
+            val (food, amount, unit) = match.destructured
+            val words = food.lowercase(Locale.ROOT).split(' ')
+            if (food.first().isLetter() && '\n' !in food && '\r' !in food &&
+                words.none { it in articles || it in listLeadingQuantifiers || it in ambiguousBeforeMeasure ||
+                    it in providerRequiredWords }
+            ) {
+                // Use the same ounce/pound conversion and metadata as a leading amount.
+                val leading = "$amount $unit $food"
+                return (parseExplicitAmount(leading) ?: UserQuantityResolver.parseCountIntentOrNull(leading))
+                    ?.copy(originalText = text)
+            }
+        }
         UserQuantityResolver.parseCountIntentOrNull(text)?.let { return it }
         parseAmountList(text)?.let { return it }
         if (unsafeCharacters.containsMatchIn(text)) return null

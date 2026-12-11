@@ -8,6 +8,7 @@ import com.nomi.app.ai.model.ParsedFoodIntent
 import com.nomi.app.ai.parsing.LocalFoodIntentParser
 import com.nomi.app.ai.usage.AiUsageRecorder
 import com.nomi.app.data.preferences.AppPreferences
+import com.nomi.app.data.preferences.CalorieEstimateBias
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.remote.openfoodfacts.BarcodeProduct
 import com.nomi.app.data.repository.NomiRepository
@@ -45,13 +46,13 @@ internal class FoodLoggingCoordinator(
     private val inUserLanguage: (String) -> String,
     private val findBarcodeProduct: suspend (String) -> BarcodeProduct?,
     private val emitEvent: suspend (AppEvent) -> Unit,
+    private val recentFoodAnalysisCache: RecentFoodAnalysisCache,
     private val externalGroupId: String? = null,
     private val usage: AiUsageRecorder? = null,
 ) {
     val recentlySavedInputs = MutableStateFlow<Map<String, String>>(emptyMap())
     private val draft = LoggingDraft()
     val loggingState = draft.mutableLoggingState.asStateFlow()
-    private val recentFoodAnalysisCache = RecentFoodAnalysisCache()
     private val requests = LoggingRequests(scope)
     private val saves = LoggingSaveController(scope)
     private val saver = LoggingSaver(
@@ -155,7 +156,7 @@ internal class FoodLoggingCoordinator(
             else -> defaultMealCategory()
         }
         draft.mutableLoggingState.value = FoodLoggingUiState.Manual(
-            ManualFoodDraft(name = prefillName, amount = "100", unit = "g", mealCategory = category),
+            ManualFoodDraft(name = prefillName, amount = ManualFoodDraft.INITIAL_AMOUNT, mealCategory = category),
         )
     }
 
@@ -361,7 +362,8 @@ internal class FoodLoggingCoordinator(
             },
             onStarted = {
                 draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
-                    AiProcessingStage.FINDING_NUTRITION, originalText = originalText,
+                    AiProcessingStage.PUTTING_IT_TOGETHER, originalText = originalText,
+                    sourceUrls = requests.current?.sourceUrls.orEmpty(),
                 )
             },
         )
@@ -373,7 +375,7 @@ internal class FoodLoggingCoordinator(
     }
 
     private val capture = CaptureLoggingController(
-        draft, requests, repository, foodCatalog, providers, debug, preferences,
+        draft, requests, repository, foodCatalog, providers, debug,
         defaultMealCategory, currentLanguage, findBarcodeProduct,
         startCapture = {
             dismissPortionEdit()
@@ -469,14 +471,21 @@ internal class FoodLoggingCoordinator(
             localeCountry = Locale.getDefault().country,
             interpretationProviderIdentity = prefs.foodInterpretationProvider.cacheIdentity(),
             researchProviderIdentity = prefs.foodResearchProvider.cacheIdentity() + "\u001e" +
-                prefs.smartFallbackProvider.cacheIdentity(),
+                prefs.smartFallbackProvider.cacheIdentity() +
+                (if (prefs.exaFullPageText && prefs.foodResearchProvider.usesExaSearch) "\u001efull-text" else "") +
+                (if (prefs.calorieEstimateBias != CalorieEstimateBias.NONE) "\u001e${prefs.calorieEstimateBias}" else ""),
         )
     }
 
     private fun showResearchSources(sourceUrls: List<String>) {
         val current = draft.mutableLoggingState.value as? FoodLoggingUiState.Processing ?: return
-        if (current.stage == AiProcessingStage.FINDING_NUTRITION) {
-            draft.mutableLoggingState.value = current.copy(sourceUrls = sourceUrls.distinct().take(3))
+        if (sourceUrls.isNotEmpty() && (current.stage == AiProcessingStage.FINDING_NUTRITION ||
+                current.stage == AiProcessingStage.CHECKING_PORTIONS)
+        ) {
+            draft.mutableLoggingState.value = current.copy(
+                stage = AiProcessingStage.CHECKING_PORTIONS,
+                sourceUrls = sourceUrls,
+            )
         }
     }
 

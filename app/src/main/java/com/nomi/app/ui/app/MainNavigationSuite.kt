@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nomi.app.data.preferences.GoalsCardStyle
 import com.nomi.app.data.preferences.WeightUnitPreference
 import com.nomi.app.ui.capture.PhotoCaptureSubject
 import com.nomi.app.ui.feedback.rememberNomiHaptics
@@ -49,7 +48,6 @@ internal fun MainNavigationSuite(
     onOpenHistory: () -> Unit,
     onFoodClick: (Long) -> Unit,
     onDeleteFood: (com.nomi.app.ui.today.TodayFoodEntry) -> Unit,
-    onDeleteFoodImmediately: (Long) -> Unit,
     onUndoDeleteFood: (Long) -> Unit,
     onDuplicateFood: (Long) -> Unit,
     onFavoriteFood: (Long) -> Unit,
@@ -71,7 +69,6 @@ internal fun MainNavigationSuite(
     onLanguage: (NomiLanguage) -> Unit,
     onUnits: (com.nomi.app.ui.settings.UnitSystem) -> Unit,
     onActivityAdjustment: (Boolean) -> Unit,
-    onGoalsCardStyle: (GoalsCardStyle) -> Unit,
     onReminderTime: (index: Int, hour: Int, minute: Int) -> Unit,
     onProfile: () -> Unit,
     onNutrition: () -> Unit,
@@ -129,6 +126,7 @@ internal fun MainNavigationSuite(
                     val loggingState by viewModel.loggingState.collectAsStateWithLifecycle()
                     val editedEntryId by viewModel.editedEntryId.collectAsStateWithLifecycle()
                     val aiSetupNeeded by viewModel.aiSetupNeeded.collectAsStateWithLifecycle()
+                    val pendingSources by viewModel.pendingSources.collectAsStateWithLifecycle()
                     val pendingFoodLogs by viewModel.pendingFoodLogs.collectAsStateWithLifecycle()
                     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
                     NomiNotesTodayScreen(
@@ -144,7 +142,6 @@ internal fun MainNavigationSuite(
                         onOpenSettings = { haptics.selected(); selected = MainDestination.SETTINGS },
                         onFoodClick = onFoodClick,
                         onDeleteFood = onDeleteFood,
-                        onDeleteFoodImmediately = onDeleteFoodImmediately,
                         onUndoDeleteFood = onUndoDeleteFood,
                         onDuplicateFood = onDuplicateFood,
                         onFavoriteFood = onFavoriteFood,
@@ -167,6 +164,7 @@ internal fun MainNavigationSuite(
                         aiSetupNeeded = aiSetupNeeded,
                         onOpenAiSettings = { haptics.selected(); onAiSettings() },
                         pendingFoodLogs = pendingFoodLogs,
+                        pendingSources = pendingSources,
                         isOnline = isOnline,
                         onRetryPending = { haptics.toggled(); viewModel.retryPendingFoodLog(it) },
                         onRetryAllOffline = { haptics.toggled(); viewModel.retryAllOfflineFoodLogs() },
@@ -208,7 +206,6 @@ internal fun MainNavigationSuite(
                         onAi = { haptics.selected(); onAiSettings() },
                         onHealthConnect = { haptics.selected(); onHealth() },
                         onReminderChanged = { index, enabled -> haptics.toggled(); onReminder(index, enabled) },
-                        onGoalsCardStyleChanged = { haptics.toggled(); onGoalsCardStyle(it) },
                         onReminderTimeChanged = { index, hour, minute ->
                             haptics.confirmed(); onReminderTime(index, hour, minute)
                         },

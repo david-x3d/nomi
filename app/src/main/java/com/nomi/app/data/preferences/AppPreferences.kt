@@ -22,16 +22,6 @@ enum class HeightUnitPreference {
     FEET_AND_INCHES,
 }
 
-/** How the daily goals are drawn on Today. */
-@Serializable
-enum class GoalsCardStyle {
-    /** Nomi's original: a calorie hero with three macro bars beneath it. */
-    BARS,
-
-    /** One card: calories as a bar, every other target as a ring. */
-    RINGS,
-}
-
 /**
  * Where inside an estimate's plausible range the logged value should land.
  *
@@ -202,13 +192,11 @@ data class AppPreferences(
     val aiDebugEnabled: Boolean = false,
     val adjustTargetFromActivity: Boolean = false,
     val calorieEstimateBias: CalorieEstimateBias = CalorieEstimateBias.NONE,
-    val goalsCardStyle: GoalsCardStyle = GoalsCardStyle.BARS,
     /** When on, AI requests wait for the provider instead of failing at the built-in limit. */
     val aiRequestTimeoutDisabled: Boolean = false,
     /**
      * When on, Exa returns each source page's own text beside its excerpts. Grounding checks
-     * then see the table heading and serving sentence an excerpt can leave out, at the cost of
-     * Exa billing page text separately and the reading model reading more.
+     * then see headings and serving details that excerpts may omit. The reader uses more tokens.
      */
     val exaFullPageText: Boolean = false,
     /**

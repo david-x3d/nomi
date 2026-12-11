@@ -67,7 +67,7 @@ class OpenAiCompatibleProviders(
                     credential = parsingCredential(),
                     systemPrompt = AiPrompts.parseFoodSystemPrompt(),
                     userPrompt = AiPrompts.parseFoodUserPrompt(text),
-                    defaultReasoningEffort = "low",
+                    defaultReasoningEffort = if (parsingConfig.isOpenRouterLuna()) "none" else "low",
                 ),
             )
         }

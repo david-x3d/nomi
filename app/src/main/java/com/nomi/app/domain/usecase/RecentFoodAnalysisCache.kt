@@ -2,6 +2,8 @@ package com.nomi.app.domain.usecase
 
 import com.nomi.app.ai.model.FoodAnalysis
 import java.util.Locale
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal const val FOOD_RESEARCH_CACHE_TTL_MILLIS = 21L * 24L * 60L * 60L * 1_000L
 /** Bump whenever the serialized nutrition-basis contract changes. */
@@ -50,6 +52,12 @@ class RecentFoodAnalysisCache(
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private data class Entry(val analysis: FoodAnalysis, val storedAtMillis: Long)
+    private class Lookup {
+        val mutex = Mutex()
+        var users = 0
+    }
+
+    private val lookups = mutableMapOf<FoodAnalysisCacheKey, Lookup>()
 
     private val entries = object : LinkedHashMap<FoodAnalysisCacheKey, Entry>(maxEntries, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<FoodAnalysisCacheKey, Entry>?): Boolean =
@@ -76,8 +84,40 @@ class RecentFoodAnalysisCache(
         entries[key] = Entry(analysis.immutableCopy(), nowMillis())
     }
 
+    /**
+     * Share research across simultaneous phone, queue and watch entries. Each caller still
+     * saves its own log. If a lookup fails or is cancelled, the next waiter can try again.
+     */
+    internal suspend fun getOrResolve(
+        key: FoodAnalysisCacheKey,
+        onHit: (FoodAnalysis) -> Unit = {},
+        resolve: suspend () -> FoodAnalysis,
+    ): FoodAnalysis {
+        val lookup = synchronized(this) {
+            lookups.getOrPut(key) { Lookup() }.also { it.users++ }
+        }
+        try {
+            return lookup.mutex.withLock {
+                get(key)?.let { return@withLock it.also(onHit) }
+                resolve().also { result ->
+                    synchronized(this) {
+                        // A settings change or restore can clear the cache while we are online.
+                        if (lookups[key] === lookup) put(key, result)
+                    }
+                }
+            }
+        } finally {
+            synchronized(this) {
+                if (--lookup.users == 0 && lookups[key] === lookup) lookups.remove(key)
+            }
+        }
+    }
+
     @Synchronized
-    fun clear() = entries.clear()
+    fun clear() {
+        entries.clear()
+        lookups.clear()
+    }
 }
 
 private fun FoodAnalysis.immutableCopy(): FoodAnalysis = copy(

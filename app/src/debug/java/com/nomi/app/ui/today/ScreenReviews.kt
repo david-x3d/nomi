@@ -48,7 +48,7 @@ import com.nomi.app.ui.progress.WeightPoint
 import java.time.LocalDate
 import java.time.LocalTime
 
-private enum class ReviewScreen(val label: String) {
+internal enum class ReviewScreen(val label: String) {
     BARCODE("Barcode scanner"),
     SCAN_AMOUNT("Scan amount"),
     PHOTO("Meal camera"),
@@ -64,9 +64,13 @@ private enum class ReviewScreen(val label: String) {
 }
 
 @Composable
-internal fun ScreenReviews(onBack: () -> Unit) {
-    var screen by rememberSaveable { mutableStateOf<ReviewScreen?>(null) }
-    val close = { screen = null }
+internal fun ScreenReviews(
+    onBack: () -> Unit,
+    initialScreen: ReviewScreen? = null,
+    libraryKind: LibraryItemKind = LibraryItemKind.RECENT,
+) {
+    var screen by rememberSaveable { mutableStateOf(initialScreen) }
+    val close = { if (initialScreen == null) screen = null else onBack() }
     BackHandler { if (screen == null) onBack() else close() }
 
     // Keep the gallery behind the three modal previews.
@@ -151,10 +155,15 @@ internal fun ScreenReviews(onBack: () -> Unit) {
             )
         }
         ReviewScreen.LIBRARY -> LibraryScreen(
-            state = LibraryUiState(recent = sampleEntries.map {
-                LibraryItem(it.id, LibraryItemKind.RECENT, it.name, it.amountText, it.calories)
-            }),
-            initialKind = LibraryItemKind.RECENT,
+            state = LibraryUiState(
+                recent = sampleEntries.map {
+                    LibraryItem(it.id, LibraryItemKind.RECENT, it.name, it.amountText, it.calories)
+                },
+                favorites = sampleEntries.take(1).map {
+                    LibraryItem(it.id, LibraryItemKind.FAVORITE, it.name, it.amountText, it.calories)
+                },
+            ),
+            initialKind = libraryKind,
             onBack = close,
             onAdd = {},
             pendingDeletions = emptyMap(),

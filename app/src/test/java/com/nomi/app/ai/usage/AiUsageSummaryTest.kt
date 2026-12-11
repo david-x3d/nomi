@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AiUsageSummaryTest {
+    @Test
+    fun `Exa Auto uses the per search rate only when the bill is absent`() {
+        val sample = AiUsageSample("FOOD_RESEARCH", AiUsageResolutionKind.AI_CALL, "exa", "exa-auto", exaSearches = 2)
+        assertEquals(0.014 to AiCostSource.ESTIMATED, AiCostEstimator.estimate(sample))
+        assertEquals(0.01 to AiCostSource.REPORTED, AiCostEstimator.estimate(sample.copy(reportedCostUsd = 0.01)))
+    }
+
 
     @Test
     fun `summarize returns recent events sorted newest first and capped at 30`() {

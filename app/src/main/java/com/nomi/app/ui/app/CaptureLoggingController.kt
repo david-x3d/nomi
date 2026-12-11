@@ -6,7 +6,6 @@ import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.ParsedFoodIntent
 import com.nomi.app.ai.model.ParsedFoodItem
 import com.nomi.app.ai.validation.ServingNutritionNormalizer
-import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.remote.openfoodfacts.BarcodeProduct
 import com.nomi.app.data.repository.NomiRepository
@@ -20,7 +19,6 @@ import com.nomi.app.ui.logging.toPhotoParsedItem
 import com.nomi.app.ui.today.MealCategory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -33,7 +31,6 @@ internal class CaptureLoggingController(
     private val foodCatalog: LocalFoodCatalog,
     private val providers: AiProviderAccess,
     private val debug: AiDebugRecorder,
-    private val preferences: StateFlow<AppPreferences>,
     private val defaultMealCategory: () -> MealCategory,
     private val currentLanguage: () -> NomiLanguage,
     private val findBarcodeProduct: suspend (String) -> BarcodeProduct?,
@@ -178,7 +175,6 @@ internal class CaptureLoggingController(
                     draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
                         AiProcessingStage.FINDING_NUTRITION,
                         originalText = description,
-                        sourceUrls = listOfNotNull(preferences.value.foodResearchProvider.website()),
                     )
                     if (partial.resolvedByIndex.isEmpty()) {
                         researchNutrition(intent, request)

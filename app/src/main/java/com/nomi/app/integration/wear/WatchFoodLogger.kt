@@ -117,6 +117,7 @@ internal class WatchFoodLogger(private val container: AppContainer) {
                 findBarcodeProduct = container.openFoodFacts::findByBarcode,
                 emitEvent = { event -> if (event == AppEvent.FoodSaved) saved.complete(Unit) },
                 externalGroupId = requestId,
+                recentFoodAnalysisCache = container.recentFoodAnalysisCache,
             )
             val failed = scope.async {
                 coordinator.loggingState.filterIsInstance<FoodLoggingUiState.Error>().first()

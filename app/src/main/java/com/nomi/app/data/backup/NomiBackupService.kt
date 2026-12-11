@@ -209,7 +209,6 @@ class NomiBackupService(
         preferencesStore.setAdjustTargetFromActivity(value.adjustTargetFromActivity)
         preferencesStore.setMicronutrients(value.micronutrients.toPreferences())
         preferencesStore.setCalorieEstimateBias(value.calorieEstimateBias)
-        preferencesStore.setGoalsCardStyle(value.goalsCardStyle)
         preferencesStore.setAiRequestTimeoutDisabled(value.aiRequestTimeoutDisabled)
         preferencesStore.setExaFullPageText(value.exaFullPageText)
         preferencesStore.setOpenRouterPreferredProvider(value.openRouterPreferredProvider)
@@ -234,10 +233,9 @@ class NomiBackupService(
         preferencesStore.setReminders(value.reminders)
         preferencesStore.setAdjustTargetFromActivity(value.adjustTargetFromActivity)
         // Everything applyBackupPreferences writes is put back, or a failed import leaves the
-        // user's tracked nutrients, estimate bias and goals card on the backup's values.
+        // user's tracked nutrients and estimate bias on the backup's values.
         preferencesStore.setMicronutrients(value.micronutrients)
         preferencesStore.setCalorieEstimateBias(value.calorieEstimateBias)
-        preferencesStore.setGoalsCardStyle(value.goalsCardStyle)
         preferencesStore.setAiDebugEnabled(value.aiDebugEnabled)
         preferencesStore.setAiRequestTimeoutDisabled(value.aiRequestTimeoutDisabled)
         preferencesStore.setExaFullPageText(value.exaFullPageText)

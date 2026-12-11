@@ -30,7 +30,7 @@ A fast nutrition journal for Android
 <td width="50%"><b>Nutrition details</b></td>
 </tr>
 <tr align="center" valign="top">
-<td width="50%"><img src="docs/screenshots/v3/today.webp" width="270" alt="Today shows logged foods, calorie counts, and a nutrition summary next to the Add food button." /></td>
+<td width="50%"><img src="docs/screenshots/v3/today.webp" width="270" alt="Today shows protein, carbs, fat, meal times, and remaining calories beside the Add food button." /></td>
 <td width="50%"><img src="docs/screenshots/v3/nutrition.webp" width="270" alt="Nutrition details for apple and almond butter, showing calories, macros, a confidence score, and the nutrition source." /></td>
 </tr>
 <tr align="center">
@@ -103,7 +103,9 @@ Installs that were set up before v2.10.0 keep the providers they had. To move on
 2. Select **Exa + Gemini** and enter your own Gemini and Exa API keys.
 3. Tap **Test connection**, then **Save**.
 
-Supported configurations include Sonar, Exa + Gemini, Perplexity, OpenRouter, OpenAI, and compatible custom endpoints. Exa + Gemini requires both a Google Gemini API key and an Exa API key. Only the text or image needed for the selected action is sent to the configured provider.
+For **GPT-6 Luna with Exa**, select **Exa + OpenRouter** for Food research and choose `openai/gpt-6-luna`. Enter your OpenRouter and Exa keys. Nomi uses Exa’s Auto search mode and shows source icons as results arrive. Leave reasoning on **Default** for a quick first pass.
+
+Other options include Exa + OpenAI, Sonar, Perplexity, OpenRouter, OpenAI, and compatible custom endpoints. Only the text or image needed for the selected action is sent to the configured provider.
 
 API keys are stored on the device, excluded from app backups, and never committed to this repository. Nomi cannot provide, recover, or pay for third-party API credentials.
 
@@ -128,6 +130,7 @@ Nomi is a native Jetpack Compose app built with Material 3 Expressive. It suppor
 - API credentials use Android Keystore-backed encryption and are excluded from exports and backups.
 - Meal text or a selected image is sent only when an AI-powered action needs it.
 - The configured provider's own privacy policy and pricing apply to those requests.
+- To display a website icon, Nomi sends the public hostname to Google’s favicon service. The icon request excludes the page path, query, and meal text.
 - Exported backups do not contain API keys or diagnostic events.
 - Exported diaries list foods and daily calorie, protein and carbohydrate totals. They do not contain API keys.
 - Sharing a day hands it to the other phone over NFC and nowhere else. Nothing is uploaded, and no relay, account, or internet connection is involved. What you send is what you ticked, and the receiving phone shows you the day before writing anything into its diary.

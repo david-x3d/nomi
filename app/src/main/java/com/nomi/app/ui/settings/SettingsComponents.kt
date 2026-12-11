@@ -2,7 +2,6 @@ package com.nomi.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -10,25 +9,21 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Shape
-import com.nomi.app.ui.theme.LocalPitchBlackSurfaces
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import com.nomi.app.ui.components.NomiTonalBackButton
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.toShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -46,7 +41,6 @@ import com.nomi.app.ui.components.nomiCardBorder
 import com.nomi.app.ui.components.nomiCardContainerColor
 import com.nomi.app.ui.feedback.nomiPress
 import com.nomi.app.ui.feedback.rememberNomiPressFeedback
-import com.nomi.app.ui.localization.nomiString
 
 /*
  * The rows and the page frame every settings screen is built from. Settings and the pages under it
@@ -63,16 +57,10 @@ internal val LocalSettingsTileShape = compositionLocalOf<Shape> { SettingsRowSha
 
 /** The canvas Settings and every page under it sit on. */
 @Composable
-internal fun settingsPageColor(): Color =
-    if (LocalPitchBlackSurfaces.current) {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
+internal fun settingsPageColor(): Color = MaterialTheme.colorScheme.surface
 
 @Composable
-private fun settingsTileColor(): Color =
-    if (LocalPitchBlackSurfaces.current) nomiCardContainerColor() else MaterialTheme.colorScheme.surfaceBright
+private fun settingsTileColor(): Color = nomiCardContainerColor()
 
 /**
  * A titled group of rows drawn as separate tiles: large outer corners, small inner ones, a thin
@@ -119,27 +107,11 @@ internal fun SettingsSubpageScaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = pageColor,
         topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text(title, modifier = Modifier.semantics { heading() }) },
-                    navigationIcon = {
-                        FilledTonalIconButton(
-                            onClick = onBack,
-                            modifier = Modifier.padding(start = 8.dp).then(backButtonModifier),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = nomiString("Back"),
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = pageColor,
-                        scrolledContainerColor = pageColor,
-                    ),
-                )
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
-            }
+            TopAppBar(
+                title = { Text(title, modifier = Modifier.semantics { heading() }) },
+                navigationIcon = { NomiTonalBackButton(onClick = onBack, modifier = backButtonModifier) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = pageColor),
+            )
         },
         bottomBar = bottomBar,
         content = content,
@@ -151,18 +123,12 @@ internal fun SectionTitle(
     text: String,
     modifier: Modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        HorizontalDivider(modifier = Modifier.weight(1f))
-    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.semantics { heading() },
+    )
 }
 
 @Composable
@@ -194,7 +160,7 @@ internal fun SettingsLink(
             leadingContent = { SettingsIconTile(iconColor.orPrimary(), icon) },
             trailingContent = {
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward,
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -284,17 +250,7 @@ private fun SettingSurface(
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private val BadgeShapes = listOf(
-    MaterialShapes.Cookie4Sided,
-    MaterialShapes.Cookie9Sided,
-    MaterialShapes.Clover4Leaf,
-    MaterialShapes.Flower,
-    MaterialShapes.SoftBurst,
-)
-
-/** A tonal badge in a Material shape; known accents use their container pair like Wisp does. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Stable icon silhouettes keep the same alignment across wallpaper themes. */
 @Composable
 internal fun SettingsIconTile(
     color: Color,
@@ -308,10 +264,8 @@ internal fun SettingsIconTile(
         scheme.error -> scheme.errorContainer to scheme.onErrorContainer
         else -> color.copy(alpha = 0.16f) to color
     }
-    // The accent colour picks the shape, so the same kind of row always gets the same badge.
-    val shape = BadgeShapes[(color.value.toLong().hashCode() and 0x7fffffff) % BadgeShapes.size]
-    Surface(shape = shape.toShape(), color = bg, contentColor = fg) {
-        Box(modifier = Modifier.padding(11.dp), contentAlignment = Alignment.Center) {
+    Surface(shape = RoundedCornerShape(14.dp), color = bg, contentColor = fg) {
+        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             icon()
         }
     }

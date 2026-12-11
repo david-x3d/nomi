@@ -54,7 +54,7 @@ fun NomiCard(
 }
 
 /** Shared spatial treatment for all large content cards. */
-val NomiCardShadowElevation: Dp = 1.dp
+val NomiCardShadowElevation: Dp = 0.dp
 
 fun nomiCardShape(cornerRadius: Dp = 28.dp): Shape = RoundedCornerShape(cornerRadius)
 
@@ -73,7 +73,7 @@ fun nomiCardElevation(): CardElevation = CardDefaults.cardElevation(
  * mixed with every page behind it and made otherwise identical cards look different.
  */
 @Composable
-fun nomiCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh
+fun nomiCardContainerColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow
 
 @Composable
 fun nomiCardTonalElevation(): Dp = 0.dp

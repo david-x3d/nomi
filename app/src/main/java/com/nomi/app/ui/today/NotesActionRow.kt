@@ -25,6 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -39,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -368,6 +372,7 @@ internal fun NotesFloatingActionRow(
 internal fun TodayAddFoodSheet(
     onDismiss: () -> Unit,
     onType: () -> Unit,
+    onManual: () -> Unit,
     onVoice: () -> Unit,
     onCapture: (AddFoodMethod) -> Unit,
     onChoosePhoto: () -> Unit,
@@ -382,35 +387,73 @@ internal fun TodayAddFoodSheet(
             onDismiss()
             action()
         }
-        FoodActionMenuItem(Icons.Default.Keyboard, nomiString("Type"), { select(onType) }, emphasized = true)
-        FoodActionMenuItem(Icons.Default.Mic, nomiString("Voice"), { select(onVoice) })
-        FoodActionMenuItem(Icons.Default.CameraAlt, nomiString("Photo"), {
-            select { onCapture(AddFoodMethod.PHOTO) }
-        })
-        FoodActionMenuItem(Icons.Default.PhotoLibrary, nomiString("Choose a photo"), { select(onChoosePhoto) })
-        FoodActionMenuItem(Icons.Default.QrCodeScanner, nomiString("Barcode"), {
-            select { onCapture(AddFoodMethod.BARCODE) }
-        })
-        FoodActionMenuItem(Icons.Default.Article, nomiString("Nutrition label"), {
-            select { onCapture(AddFoodMethod.LABEL) }
-        })
-        FoodActionMenuItem(Icons.Default.RestaurantMenu, nomiString("Scan menu"), {
-            select { onCapture(AddFoodMethod.MENU) }
-        })
+        val colors = MaterialTheme.colorScheme
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AddFoodTile(Icons.Default.Keyboard, nomiString("Type"), colors.secondaryContainer, Modifier.weight(1f)) {
+                select(onType)
+            }
+            AddFoodTile(Icons.Default.Mic, nomiString("Voice"), colors.secondaryContainer, Modifier.weight(1f)) {
+                select(onVoice)
+            }
+            AddFoodTile(Icons.Default.CameraAlt, nomiString("Photo"), colors.primaryContainer, Modifier.weight(1f)) {
+                select { onCapture(AddFoodMethod.PHOTO) }
+            }
+            AddFoodTile(Icons.Default.QrCodeScanner, nomiString("Barcode"), colors.primaryContainer, Modifier.weight(1f)) {
+                select { onCapture(AddFoodMethod.BARCODE) }
+            }
+        }
+        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FoodActionMenuItem(Icons.Default.PhotoLibrary, nomiString("Choose a photo"), { select(onChoosePhoto) })
+            FoodActionMenuItem(Icons.Default.Article, nomiString("Nutrition label"), {
+                select { onCapture(AddFoodMethod.LABEL) }
+            })
+            FoodActionMenuItem(Icons.Default.RestaurantMenu, nomiString("Scan menu"), {
+                select { onCapture(AddFoodMethod.MENU) }
+            })
+            FoodActionMenuItem(Icons.Default.EditNote, nomiString("Enter manually"), { select(onManual) })
+        }
         Text(
             text = nomiString("Food library"),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 4.dp),
         )
-        FoodActionMenuItem(Icons.Default.History, nomiString("Recent"), {
-            select { onLibrary(AddFoodMethod.RECENT) }
-        })
-        FoodActionMenuItem(Icons.Default.FavoriteBorder, nomiString("Favorites"), {
-            select { onLibrary(AddFoodMethod.FAVORITES) }
-        })
-        FoodActionMenuItem(Icons.Default.RestaurantMenu, nomiString("Saved meals"), {
-            select { onLibrary(AddFoodMethod.SAVED_MEALS) }
-        })
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AddFoodTile(Icons.Default.History, nomiString("Recent"), colors.surfaceContainerLow, Modifier.weight(1f)) {
+                select { onLibrary(AddFoodMethod.RECENT) }
+            }
+            AddFoodTile(Icons.Default.FavoriteBorder, nomiString("Favorites"), colors.surfaceContainerLow, Modifier.weight(1f)) {
+                select { onLibrary(AddFoodMethod.FAVORITES) }
+            }
+            AddFoodTile(Icons.Default.RestaurantMenu, nomiString("Saved meals"), colors.surfaceContainerLow, Modifier.weight(1f)) {
+                select { onLibrary(AddFoodMethod.SAVED_MEALS) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddFoodTile(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxHeight(),
+        onClick = onClick,
+        color = color,
+        shape = MaterialTheme.shapes.medium,
+        border = hairlineOnPitchBlack(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        ) {
+            Icon(icon, null)
+            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -419,14 +462,14 @@ internal fun FoodActionSheet(
     title: String,
     icon: ImageVector,
     onDismiss: () -> Unit,
+    subtitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     NomiSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        NomiSheetHeader(title = title, icon = icon)
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
+        NomiSheetHeader(title = title, icon = icon, subtitle = subtitle)
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -447,7 +490,7 @@ internal fun FoodActionMenuItem(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = if (emphasized) MaterialTheme.colorScheme.secondaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        else MaterialTheme.colorScheme.surfaceContainerLow,
         border = hairlineOnPitchBlack(),
     ) {
         NomiMenuItem(text = label, leadingIcon = icon, onClick = onClick, destructive = destructive, selected = emphasized)

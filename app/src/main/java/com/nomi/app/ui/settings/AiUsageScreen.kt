@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,7 +32,6 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -66,9 +63,9 @@ import com.nomi.app.ai.usage.AiUsageRecentEvent
 import com.nomi.app.ai.usage.AiUsageResolutionKind
 import com.nomi.app.ai.usage.AiUsageSummary
 import com.nomi.app.data.preferences.AiUsagePreferences
+import com.nomi.app.ui.components.JournalChoices
 import com.nomi.app.ui.components.NomiDialog
 import com.nomi.app.ui.components.ExpressiveBadgeStyle
-import com.nomi.app.ui.components.NomiCard
 import com.nomi.app.ui.components.NomiExpressiveBadge
 import com.nomi.app.ui.components.NomiShapes
 import com.nomi.app.ui.localization.nomiFormat
@@ -109,18 +106,10 @@ fun AiUsageScreen(
             ),
         ) {
             item(key = "range-chips") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(AiUsageRange.entries, key = AiUsageRange::name) { option ->
-                        FilterChip(
-                            selected = option == range,
-                            onClick = { onRangeChanged(option) },
-                            label = { Text(option.localizedLabel()) },
-                        )
-                    }
-                }
+                JournalChoices(
+                    AiUsageRange.entries, range, { it.localizedLabel() }, onRangeChanged,
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
             }
 
             settingsGroup(

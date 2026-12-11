@@ -33,7 +33,9 @@ class ExaGeminiHttpClientTest {
             assertEquals("exa-secret", request.headers["x-api-key"])
             val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             assertTrue(body.contains("\"numResults\":4"))
-            // Page text is billed on its own and only asked for when the setting is on.
+            assertTrue(body, body.contains("\"objective\":\"Find the exact food"))
+            assertTrue(body, body.contains("\"type\":\"auto\""))
+            // Page text is only requested when the setting is on.
             assertFalse(body, body.contains("\"text\""))
             if (requests == 1) {
                 respond("{\"error\":\"temporarily unavailable\"}", HttpStatusCode.ServiceUnavailable, responseHeaders)
@@ -82,6 +84,7 @@ class ExaGeminiHttpClientTest {
             )
         }
 
+        assertTrue(body, body.contains("\"type\":\"auto\""))
         assertTrue(body, body.contains("\"text\":{\"maxCharacters\":10000}"))
         assertTrue(body, body.contains("\"highlights\":{"))
         assertEquals("Energie 100 kcal", response.results.single().text)

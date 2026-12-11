@@ -3,8 +3,6 @@ package com.nomi.app.ui.today
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,8 +20,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -35,14 +36,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -146,121 +143,97 @@ internal fun TodayJournalHeader(
     onOpenProgress: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    var showDays by rememberSaveable { mutableStateOf(false) }
     val today = date == LocalDate.now()
-    val dateLabel = if (today) {
-        nomiString("Today")
-    } else {
-        date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(nomiLocale()))
-    }
     val colors = MaterialTheme.colorScheme
+    val dateLabel = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(nomiLocale()))
     Box(Modifier.fillMaxWidth().statusBarsPadding(), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.weight(1f)) { NomiFox(mood = foxMood, size = 44.dp) }
-            Box {
-                Surface(
-                    onClick = { showDays = true },
-                    shape = CircleShape,
-                    color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
-                ) {
+            NomiFox(mood = foxMood, size = 48.dp)
+            Surface(
+                onClick = onToday,
+                enabled = !today,
+                modifier = Modifier.weight(1f),
+                shape = MaterialTheme.shapes.medium,
+                color = Color.Transparent,
+            ) {
+                Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
                     Text(
-                        dateLabel,
-                        modifier = Modifier.widthIn(max = 124.dp)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        style = MaterialTheme.typography.titleMedium,
+                        if (today) nomiString("Today") else date.dayOfWeek.getDisplayName(
+                            java.time.format.TextStyle.SHORT, nomiLocale(),
+                        ),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.semantics { heading() },
                     )
-                }
-                DropdownMenu(expanded = showDays, onDismissRequest = { showDays = false }) {
-                    val days = listOf(
-                        nomiString("Previous day") to onPreviousDay,
-                        nomiString("Next day") to onNextDay,
-                        nomiString("Go to today") to onToday,
-                    )
-                    for ((label, changeDay) in days) {
-                        DropdownMenuItem(text = { Text(label) }, onClick = {
-                            showDays = false
-                            changeDay()
-                        })
-                    }
+                    Text(dateLabel, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                Row(
-                    modifier = Modifier.background(colors.surfaceContainerLow, CircleShape),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onOpenProgress) {
-                        Icon(Icons.Outlined.Insights, nomiString("Progress"))
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Outlined.Settings, nomiString("Settings"))
-                    }
+            Row(Modifier.background(colors.surfaceContainerLow, CircleShape)) {
+                IconButton(onClick = onPreviousDay) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, nomiString("Previous day"))
                 }
+                IconButton(onClick = onNextDay) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, nomiString("Next day"))
+                }
+            }
+            IconButton(onClick = onOpenProgress) {
+                Icon(Icons.Outlined.Insights, nomiString("Progress"))
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Outlined.Settings, nomiString("Settings"))
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TodayJournalFooter(state: TodayUiState, onGoals: () -> Unit, onCompose: () -> Unit) {
-    val locale = nomiLocale()
+internal fun TodayJournalFooter(state: TodayUiState, onGoals: () -> Unit, onCompose: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    val macros = listOf(
-        Triple(nomiString("Carbs"), state.carbohydrates, colors.primary),
-        Triple(nomiString("Protein"), state.protein, colors.secondary),
-        Triple(nomiString("Fat"), state.fat, colors.tertiary),
+    val progress by animateFloatAsState(
+        state.calorieFraction, animationSpec = nomiProgressMotionSpec(), label = "Daily calories",
     )
     Row(
         modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             onClick = onGoals,
-            shape = CircleShape,
+            shape = MaterialTheme.shapes.large,
             color = colors.surfaceContainerLow,
             border = hairlineOnPitchBlack(),
             modifier = Modifier.weight(1f),
         ) {
-            FlowRow(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(NomiIcons.Flame, nomiString("Calories"), Modifier.size(16.dp), colors.primary)
-                    Text(
-                        state.caloriesConsumed.roundToInt().formatted(locale),
-                        style = MaterialTheme.typography.titleSmall,
+                Box(contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { progress }, modifier = Modifier.size(44.dp),
+                        strokeWidth = 4.dp, trackColor = colors.primary.copy(alpha = 0.13f),
                     )
+                    Icon(NomiIcons.Flame, nomiString("Goals"), Modifier.size(22.dp), colors.primary)
                 }
-                for ((label, macro, color) in macros) {
-                    val grams = macro.consumedGrams.roundToInt().formatted(locale)
-                    Row(
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = "$label, $grams g" },
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(label.take(1), style = MaterialTheme.typography.labelMedium, color = color)
-                        Text(grams, style = MaterialTheme.typography.titleSmall)
-                    }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        state.calorieBalanceLabel(),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(calorieTargetText(state), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
+                Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, Modifier.size(14.dp))
             }
         }
-        FilledTonalIconButton(onClick = onCompose, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Add, nomiString("Add food"))
+        if (onCompose != null) {
+            FilledTonalIconButton(onClick = onCompose, modifier = Modifier.size(64.dp)) {
+                Icon(Icons.Default.Add, nomiString("Add food"), Modifier.size(30.dp))
+            }
         }
     }
 }
@@ -364,35 +337,52 @@ private fun TodayMacroTile(
     }
 }
 
+internal data class JournalMacro(val label: String, val progress: MacroProgress, val color: Color)
+
+@Composable
+internal fun TodayUiState.journalMacros(): List<JournalMacro> {
+    val colors = MaterialTheme.colorScheme
+    return listOf(
+        JournalMacro(nomiString("Protein"), protein, colors.primary),
+        JournalMacro(nomiString("Carbs"), carbohydrates, colors.secondary),
+        JournalMacro(nomiString("Fat"), fat, colors.tertiary),
+    )
+}
+
+@Composable
+internal fun TodayUiState.calorieBalanceLabel(): String {
+    val difference = caloriesDifference.roundToInt()
+    return nomiFormat(if (difference < 0) "{0} kcal over" else "{0} kcal left", abs(difference).formatted(nomiLocale()))
+}
+
 @Composable
 internal fun TodayJournalSummary(state: TodayUiState, onGoals: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val macros = state.journalMacros()
     Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         onClick = onGoals,
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
         border = hairlineOnPitchBlack(),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Box(
-                modifier = Modifier.size(36.dp).background(colors.tertiaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(NomiIcons.Flame, null, Modifier.size(20.dp), tint = colors.onTertiaryContainer)
+            for ((label, macro, color) in macros) {
+                val progress by animateFloatAsState(
+                    macro.fraction, animationSpec = nomiProgressMotionSpec(), label = label,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    Text("${macro.consumedGrams.roundToInt().formatted(nomiLocale())} g", style = MaterialTheme.typography.titleLarge)
+                    Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(5.dp)
+                        .clip(CircleShape).background(color.copy(alpha = 0.13f))) {
+                        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(5.dp).background(color, CircleShape))
+                    }
+                }
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(nomiString("Goals"), style = MaterialTheme.typography.labelMedium)
-                Text(calorieTargetText(state), style = MaterialTheme.typography.titleMedium)
-            }
-            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, Modifier.size(16.dp))
         }
     }
 }
@@ -401,7 +391,7 @@ internal fun TodayJournalSummary(state: TodayUiState, onGoals: () -> Unit) {
 internal fun TodayFoodLogHeading() {
     Text(
         text = nomiString("Food logs"),
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp)
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 8.dp)
             .semantics { heading() },
         style = MaterialTheme.typography.titleLarge,
     )

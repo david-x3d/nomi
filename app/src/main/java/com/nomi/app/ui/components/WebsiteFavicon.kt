@@ -3,7 +3,7 @@ package com.nomi.app.ui.components
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,7 +74,7 @@ fun AnimatedWebsiteIconStack(
     val normalizedSources = remember(sourceUrls, boundedMax) {
         researchSourceIconSlots(sourceUrls, boundedMax)
     }
-    val stackWidth = (30 + (18 * (normalizedSources.size - 1))).dp
+    val stackWidth = (30 + (24 * (normalizedSources.size - 1))).dp
 
     Box(
         modifier = modifier.width(stackWidth).height(36.dp),
@@ -85,7 +85,8 @@ fun AnimatedWebsiteIconStack(
                 sourceUrl = sourceUrl,
                 size = 30.dp,
                 modifier = Modifier
-                    .offset(x = (18 * index).dp)
+                    .offset(x = (24 * index).dp)
+                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
                     .zIndex(index.toFloat()),
             )
         }

@@ -394,6 +394,8 @@ internal data class OpenRouterProviderPreferences(
     @SerialName("max_price") val maxPrice: OpenRouterMaxPrice? = null,
     /** Providers to try first, in order. Left out when empty, so OpenRouter picks. */
     val order: List<String>? = null,
+    val sort: String? = null,
+    @SerialName("preferred_max_latency") val preferredMaxLatency: Double? = null,
     /** Skip endpoints that would ignore the JSON schema instead of honouring it. */
     @SerialName("require_parameters") val requireParameters: Boolean? = null,
 )
@@ -600,12 +602,13 @@ internal fun AiProviderConfig.isKnownReasoningModel(): Boolean {
         normalized.startsWith("gemini-4")
 }
 
-/**
- * OpenAI's gpt-6 and o-series models treat `"low"` as their minimum reasoning effort and reject
- * `"none"`. Normalizing `"none"` to `"low"` keeps "Off" in Settings working cleanly on GPT-6 Luna.
- */
+internal fun AiProviderConfig.isOpenRouterLuna(): Boolean =
+    (kind == AiProviderKind.OPEN_ROUTER || kind == AiProviderKind.EXA_OPEN_ROUTER) &&
+        model.trim().equals("openai/gpt-6-luna", ignoreCase = true)
+
+// Luna supports none on OpenRouter. Keep the existing compatibility floor for other routes.
 private fun AiProviderConfig.normalizeReasoningWireValue(wire: String?): String? {
-    if (wire == null) return null
+    if (wire == null || isOpenRouterLuna()) return wire
     val normalized = model.trim().lowercase(Locale.ROOT).removePrefix("openai/")
     val rejectsNone = normalized.startsWith("gpt-6") ||
         normalized.startsWith("o1") ||
@@ -714,16 +717,26 @@ private fun AiProviderConfig.takesReasoningEffortField(): Boolean = when (kind) 
 
 /**
  * OpenRouter's routing block: the price ceiling and schema requirement when [limits] are set,
- * and the preferred provider order whenever one is chosen. `null` when there is nothing to say.
+ * and the preferred provider order whenever one is chosen. For unpinned Luna requests, prefer
+ * endpoints with a recent median time to first token at or below two seconds. Slower endpoints
+ * remain available for fallback.
  */
 private fun AiProviderConfig.openRouterProviderPreferences(
     limits: OpenRouterRequestLimits?,
 ): OpenRouterProviderPreferences? {
     val order = openRouterProviderOrder.takeIf { it.isNotEmpty() && kind == AiProviderKind.OPEN_ROUTER }
-    if (limits == null && order == null) return null
+    val routeLuna = kind == AiProviderKind.OPEN_ROUTER && isOpenRouterLuna() && order == null
+    if (limits == null && order == null && !routeLuna) return null
     return OpenRouterProviderPreferences(
         maxPrice = limits?.let { OpenRouterMaxPrice(it.maxPromptPrice, it.maxCompletionPrice) },
         order = order,
+        // Extraction emits hundreds of tokens per food. Short parser responses favor a fast start.
+        sort = when {
+            !routeLuna -> null
+            limits != null -> "throughput"
+            else -> "latency"
+        },
+        preferredMaxLatency = 2.0.takeIf { routeLuna },
         requireParameters = limits?.let { true },
     )
 }

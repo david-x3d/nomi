@@ -52,8 +52,8 @@ val NomiFieldShape = RoundedCornerShape(20.dp)
  */
 @Composable
 fun nomiFieldColors(): TextFieldColors = TextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    focusedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
     disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     errorContainerColor = MaterialTheme.colorScheme.errorContainer,
     focusedIndicatorColor = Color.Transparent,

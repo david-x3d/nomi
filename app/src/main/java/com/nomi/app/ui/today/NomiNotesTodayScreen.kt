@@ -29,6 +29,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -102,7 +107,7 @@ import java.time.format.DateTimeFormatter
  * A notes-first Today experience. The adaptive navigation suite remains owned by the caller;
  * this composable only draws the Today destination and its local sheets.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun NomiNotesTodayScreen(
     state: TodayUiState,
@@ -114,7 +119,6 @@ internal fun NomiNotesTodayScreen(
     onOpenHistory: () -> Unit = {},
     onFoodClick: (Long) -> Unit,
     onDeleteFood: (TodayFoodEntry) -> Unit = {},
-    onDeleteFoodImmediately: (Long) -> Unit = {},
     onUndoDeleteFood: (Long) -> Unit = {},
     onDuplicateFood: (Long) -> Unit = {},
     onFavoriteFood: (Long) -> Unit = {},
@@ -137,6 +141,7 @@ internal fun NomiNotesTodayScreen(
     aiSetupNeeded: Boolean = false,
     onOpenAiSettings: () -> Unit = {},
     pendingFoodLogs: List<PendingFoodLogEntity> = emptyList(),
+    pendingSources: Map<Long, List<String>> = emptyMap(),
     isOnline: Boolean = true,
     onRetryPending: (Long) -> Unit = {},
     onRetryAllOffline: () -> Unit = {},
@@ -218,8 +223,9 @@ internal fun NomiNotesTodayScreen(
         val entries = (state.entries + pendingEntries).distinctBy(TodayFoodEntry::id)
         if (layout == TodayLayout.JOURNAL) {
             val (pinned, settled) = entries.partition { it.id in revealingIds && it.id !in finishedReveals }
-            settled.sortedWith(compareByDescending(TodayFoodEntry::createdAtEpochMillis)
-                .thenByDescending(TodayFoodEntry::id)) + pinned.sortedBy(TodayFoodEntry::createdAtEpochMillis)
+            pinned.sortedByDescending(TodayFoodEntry::createdAtEpochMillis) +
+                settled.sortedWith(compareByDescending(TodayFoodEntry::createdAtEpochMillis)
+                    .thenByDescending(TodayFoodEntry::id))
         } else {
             entries.sortedBy(TodayFoodEntry::time)
         }
@@ -230,9 +236,24 @@ internal fun NomiNotesTodayScreen(
     val usesAddButton = layout == TodayLayout.DASHBOARD || layout == TodayLayout.JOURNAL
     val quietJournal = layout == TodayLayout.JOURNAL && onOpenProgress != null && onOpenSettings != null
     val canCompose = loggingState is FoodLoggingUiState.Input && editedEntryId == null
+    val journalInput = quietJournal && canCompose && !dictation.isActive && !capture.isActive
+    val editing = journalInput && composer.isOpen
+    // Android usually consumes Back to hide the IME. Hardware keyboards deliver it
+    // to the activity instead. Both paths should leave the draft in the view model.
+    val imeVisible = WindowInsets.isImeVisible
+    var sawKeyboard by remember(editing) { mutableStateOf(false) }
+    LaunchedEffect(editing, imeVisible) {
+        if (editing && imeVisible) sawKeyboard = true
+        if (editing && sawKeyboard && !imeVisible) composer.close()
+    }
+    BackHandler(enabled = editing, onBack = composer::close)
+    BackHandler(enabled = editedEntryId != null && !capture.isActive && !dictation.isActive) {
+        composer.close()
+        onDismissDraft()
+    }
     val openComposer: () -> Unit = {
         haptics.selected()
-        if (usesAddButton && !composer.isOpen) {
+        if (usesAddButton && !quietJournal && !composer.isOpen) {
             composer.previousPosition = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
             listState.requestScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
         }
@@ -284,7 +305,10 @@ internal fun NomiNotesTodayScreen(
                         haptics.sent()
                         onConfirmPhotoDescription()
                     },
-                    onEditText = onEditText,
+                    onEditText = {
+                        onEditText()
+                        if (quietJournal) composer.isOpen = true
+                    },
                     onEditPreview = onEditPreview,
                     onDismissDraft = onDismissDraft,
                     onOpenAiSettings = onOpenAiSettings,
@@ -307,7 +331,7 @@ internal fun NomiNotesTodayScreen(
                     entry, pendingDeletedFoods[entry.id], editingText, composer.caret,
                     onCaretChanged = { composer.caret = it },
                     onCloseComposer = composer::close,
-                    onTextChanged, onAnalyze, onDismissDraft, onDeleteFoodImmediately,
+                    onTextChanged, onAnalyze,
                     onFoodClick, onEditEntryText, onDeleteFood, onDuplicateFood, onFavoriteFood,
                     onUndoDeleteFood,
                     onRevealFinished = { finishedReveals += entry.id },
@@ -375,11 +399,43 @@ internal fun NomiNotesTodayScreen(
                         .navigationBarsPadding(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (quietJournal && canCompose && !composer.isOpen && !dictation.isActive) {
-                        TodayJournalFooter(state, openGoals) {
-                            haptics.selected()
-                            showAddFood = true
+                    if (editing) {
+                        Surface(
+                            modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = MaterialTheme.shapes.large,
+                            border = hairlineOnPitchBlack(),
+                        ) {
+                            Row(
+                                Modifier.padding(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(onClick = composer::close) {
+                                    Icon(Icons.Default.Close, nomiString("Close"))
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    InlineComposerCanvas(
+                                        text = loggingDescription,
+                                        autoFocus = true,
+                                        fillsPage = false,
+                                        allowDraftSubmit = true,
+                                        onTextChanged = onTextChanged,
+                                        onAnalyze = { haptics.sent(); composer.close(); onAnalyze() },
+                                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                                    )
+                                }
+                            }
                         }
+                    } else if (quietJournal && !dictation.isActive) {
+                        TodayJournalFooter(
+                            state = state,
+                            onGoals = openGoals,
+                            onCompose = if (journalInput) ({
+                                haptics.selected()
+                                showAddFood = true
+                            }) else null,
+                        )
                     } else {
                         NotesFloatingActionRow(
                             state = visibleActionBarState,
@@ -492,7 +548,7 @@ internal fun NomiNotesTodayScreen(
 
                 when (layout) {
                     TodayLayout.DASHBOARD -> item(key = "dashboard") { TodayDashboard(state, openGoals) }
-                    TodayLayout.JOURNAL -> if (!quietJournal) {
+                    TodayLayout.JOURNAL -> if (!capture.isActive) {
                         item(key = "day-summary") { TodayJournalSummary(state, openGoals) }
                     }
                     TodayLayout.NOTES, TodayLayout.QUICK_LOG -> Unit
@@ -506,9 +562,27 @@ internal fun NomiNotesTodayScreen(
                     )
                 }
                 if (layout == TodayLayout.QUICK_LOG) loggingItem()
+                if (quietJournal || (layout != TodayLayout.NOTES && entries.isNotEmpty())) {
+                    item(key = "food-log-heading") {
+                        if (quietJournal) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(end = 16.dp, top = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                TodayFoodLogHeading()
+                                IconButton(onClick = { haptics.selected(); onOpenHistory() }) {
+                                    Icon(Icons.Default.History, nomiString("History"))
+                                }
+                            }
+                        } else {
+                            TodayFoodLogHeading()
+                        }
+                    }
+                }
                 item(key = "empty") {
                     AnimatedVisibility(
-                        visible = layout != TodayLayout.QUICK_LOG && entries.isEmpty() &&
+                        visible = !quietJournal && layout != TodayLayout.QUICK_LOG && entries.isEmpty() &&
                             pendingFoodLogs.isEmpty() &&
                             loggingState is FoodLoggingUiState.Input,
                         enter = expandVertically(
@@ -523,26 +597,9 @@ internal fun NomiNotesTodayScreen(
                         NotesEmptyState()
                     }
                 }
-                if (quietJournal || (layout != TodayLayout.NOTES && entries.isNotEmpty())) {
-                    item(key = "food-log-heading") {
-                        if (quietJournal) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(end = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                TodayFoodLogHeading()
-                                IconButton(onClick = { haptics.selected(); onOpenHistory() }) {
-                                    Icon(Icons.Default.History, nomiString("History"))
-                                }
-                            }
-                        } else {
-                            TodayFoodLogHeading()
-                        }
-                    }
-                }
-                foodItems(entries)
-
+                // Journal returns to the newest meals after submission. Keep live lookups
+                // beside them instead of hiding them below the whole day's history.
+                if (layout != TodayLayout.JOURNAL) foodItems(entries)
                 items(pendingFoodLogs, key = { "pending-${it.id}" }) { pending ->
                     Box(
                         modifier = Modifier.animateItem(
@@ -553,6 +610,7 @@ internal fun NomiNotesTodayScreen(
                     ) {
                         PendingMealCard(
                             entry = pending,
+                            sourceUrls = pendingSources[pending.id].orEmpty(),
                             onRetry = onRetryPending,
                             onEdit = { entry ->
                                 onEditPending(entry)
@@ -563,7 +621,19 @@ internal fun NomiNotesTodayScreen(
                     }
                 }
 
-                if (layout != TodayLayout.QUICK_LOG) loggingItem()
+                if (layout == TodayLayout.JOURNAL) foodItems(entries)
+                if (quietJournal && loggingState is FoodLoggingUiState.Input) {
+                    if (journalInput && !editing) {
+                        item(key = "write-meal") {
+                            JournalPrompt(
+                                draft = loggingState.text,
+                                onType = openComposer,
+                                onVoice = { haptics.selected(); dictation.start() },
+                                onClear = onDismissDraft,
+                            )
+                        }
+                    }
+                } else if (layout != TodayLayout.QUICK_LOG) loggingItem()
             }
         }
     }
@@ -572,6 +642,7 @@ internal fun NomiNotesTodayScreen(
         TodayAddFoodSheet(
             onDismiss = { showAddFood = false },
             onType = openComposer,
+            onManual = { onQuickMethod(AddFoodMethod.TYPE) },
             onVoice = { haptics.selected(); dictation.start() },
             onCapture = startCapture,
             onChoosePhoto = { haptics.selected(); capture.pickPhoto() },
@@ -581,6 +652,37 @@ internal fun NomiNotesTodayScreen(
 
     if (showGoals) {
         GoalsSheet(state = state, onDismiss = { showGoals = false })
+    }
+}
+
+@Composable
+private fun JournalPrompt(draft: String, onType: () -> Unit, onVoice: () -> Unit, onClear: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = if (draft.isBlank()) colors.surfaceContainerLow else colors.secondaryContainer,
+        border = hairlineOnPitchBlack(),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
+            Row(
+                Modifier.weight(1f).clickable(onClick = onType).heightIn(min = 56.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Edit, null, Modifier.size(20.dp))
+                Text(draft.ifBlank { nomiString("Tell Nomi what you ate") }, maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            if (draft.isBlank()) {
+                IconButton(onClick = onVoice) {
+                    Icon(Icons.Outlined.Mic, nomiString("Describe food by voice"))
+                }
+            } else {
+                IconButton(onClick = onClear) { Icon(Icons.Default.Close, nomiString("Clear")) }
+            }
+        }
     }
 }
 

@@ -1253,12 +1253,13 @@ async function searchExa(query, exaKey, fullPageText, useShared, signal) {
       query,
       numResults: 4,
       type: "auto",
+      objective: "Find the exact food and variant in the requested market. Prefer official manufacturer or restaurant nutrition tables, then reliable food databases. Include the basis (per 100 g, 100 ml or serving), kcal, macros and weight or volume per item. Exclude unrelated variants.",
       contents: {
         highlights: {
           query: exaHighlightQuery(query),
-          maxCharacters: 3200,
+          maxCharacters: 4000,
         },
-        ...(fullPageText ? { text: { maxCharacters: 9000 } } : {}),
+        ...(fullPageText ? { text: { maxCharacters: 10000 } } : {}),
       },
     };
     const resp = await fetch(EXA_ENDPOINT, {
@@ -1279,10 +1280,10 @@ async function searchExa(query, exaKey, fullPageText, useShared, signal) {
         sourceId: `exa-${idx + 1}`,
         title: r.title || r.url || `Source ${idx + 1}`,
         url: r.url || "",
-        content: [...new Set(parts)].join("\n").slice(0, fullPageText ? 12000 : 4500),
+        content: [...new Set(parts)].join("\n").slice(0, fullPageText ? 15000 : 4500),
       };
     }).filter(d => d.content.length > 0);
-    const out = { documents, latencyMs, costUsd: data.costDollars?.total ?? 0.005, query };
+    const out = { documents, latencyMs, costUsd: data.costDollars?.total ?? 0.007, query };
     if (documents.length > 0) exaCache.set(cacheKey, out);
     updateCacheBadge();
     return out;

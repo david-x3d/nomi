@@ -45,15 +45,20 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 
@@ -69,6 +74,8 @@ internal const val OPENROUTER_RESEARCH_MAX_COMPLETION_PRICE = 5.0
 
 /** Answer and reasoning together; a lookup's JSON needs a fraction of it. */
 private const val OPENROUTER_RESEARCH_MAX_TOKENS = 8_000
+// Exa 3.1 is served automatically. "auto" is the standard search type.
+private const val EXA_SEARCH_TYPE = "auto"
 internal const val EXA_API_ENDPOINT = "https://api.exa.ai"
 internal const val GEMINI_API_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -180,7 +187,7 @@ internal class ExaGeminiHttpClient(
                 pipeline = "FOOD_RESEARCH",
                 resolutionKind = AiUsageResolutionKind.AI_CALL,
                 providerId = "exa",
-                model = "exa-search",
+                model = "exa-$EXA_SEARCH_TYPE",
                 exaSearches = 1,
                 reportedCostUsd = response.costDollars?.total,
             ),
@@ -333,21 +340,22 @@ internal class OpenRouterNutritionExtractor(
         systemPrompt: String,
         userPrompt: String,
     ): GeminiNutritionExtraction = retryingUnreadableAnswer {
+        val luna = config.isOpenRouterLuna()
         val content = try {
             client.completeStructuredJson(
                 // OpenRouter's own rules apply to the request: no custom temperature, since the
                 // routed endpoint may not accept one.
                 config = config.copy(kind = AiProviderKind.OPEN_ROUTER),
                 credential = credential,
-                systemPrompt = systemPrompt,
+                systemPrompt = if (luna) systemPrompt + LUNA_EXTRACTION_HINT else systemPrompt,
                 userPrompt = userPrompt,
-                schemaName = "nomi_nutrition_extraction",
-                schema = GEMINI_NUTRITION_EXTRACTION_SCHEMA,
+                schemaName = if (luna) "nomi_luna_nutrition" else "nomi_nutrition_extraction",
+                schema = if (luna) LUNA_NUTRITION_SCHEMA else GEMINI_NUTRITION_EXTRACTION_SCHEMA,
                 maxTokens = OPENROUTER_RESEARCH_MAX_TOKENS,
                 openRouterLimits = OpenRouterRequestLimits(
                     maxPromptPrice = OPENROUTER_RESEARCH_MAX_PROMPT_PRICE,
                     maxCompletionPrice = OPENROUTER_RESEARCH_MAX_COMPLETION_PRICE,
-                    reasoningEffort = "low",
+                    reasoningEffort = if (luna) "none" else "low",
                 ),
             )
         } catch (failure: ResponseException) {
@@ -359,7 +367,8 @@ internal class OpenRouterNutritionExtractor(
             }
             throw failure
         }
-        client.json.decodeFromString(extractJsonDocument(content))
+        // completeStructuredJson has already isolated the JSON document.
+        if (luna) client.json.decodeLunaNutrition(content) else client.json.decodeFromString(content)
     }
 }
 
@@ -458,7 +467,6 @@ internal class ExaGeminiNutritionProvider(
             intent = reconciledIntent,
             localeCountry = localeCountry,
             targetIndexes = reconciledIntent.items.indices.toList(),
-            publishSources = true,
             focusedRetry = false,
             startedAt = startedAt,
         )
@@ -481,7 +489,6 @@ internal class ExaGeminiNutritionProvider(
                     intent = reconciledIntent,
                     localeCountry = localeCountry,
                     targetIndexes = failures.map(ItemFailure::index),
-                    publishSources = false,
                     focusedRetry = true,
                     priorFailures = failures.associateBy(ItemFailure::index),
                     startedAt = startedAt,
@@ -531,7 +538,6 @@ internal class ExaGeminiNutritionProvider(
         intent: ParsedFoodIntent,
         localeCountry: String?,
         targetIndexes: List<Int>,
-        publishSources: Boolean,
         focusedRetry: Boolean,
         priorFailures: Map<Int, ItemFailure> = emptyMap(),
         startedAt: Long,
@@ -553,39 +559,51 @@ internal class ExaGeminiNutritionProvider(
         var extraction: GeminiNutritionExtraction? = null
         var resolutions = emptyList<ItemResolution>()
         try {
-            lateinit var searchResponses: List<ExaSearchResponse>
             searchLatency = measureTimeMillis {
                 val credential = exaCredential()
-                searchResponses = coroutineScope {
-                    searchQueries.map { query ->
+                val progress = Mutex()
+                val batches = coroutineScope {
+                    searchQueries.distinct().map { query ->
                         async {
-                            exaSearch.search(
+                            val batch = exaSearch.search(
                                 query = query,
                                 credential = credential,
                                 timeoutMillis = geminiConfig.effectiveTimeoutMillis(),
                                 resultLimit = exaResultsPerItemQuery(searchQueries.size),
                                 includePageText = includePageText,
-                            )
+                            ).toNutritionDocuments()
+                            // Report sites as each search finishes. Only the progress callback is
+                            // serialized. awaitAll keeps the model's evidence in input order.
+                            if (batch.isNotEmpty()) progress.withLock {
+                                try {
+                                    searchProgressSink(batch.map(ExaNutritionDocument::url))
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    // A missing progress observer must not break research.
+                                }
+                            }
+                            batch
                         }
                     }.awaitAll()
                 }
+                documents = batches.flatten().distinct().mapIndexed { index, document ->
+                    document.copy(sourceId = "exa-${index + 1}")
+                }
             }
-            documents = ExaSearchResponse(
-                results = searchResponses.flatMap(ExaSearchResponse::results),
-            ).toNutritionDocuments()
             if (documents.isEmpty()) {
                 throw NutritionResearchException(
                     reason = NutritionFailureReason.NO_SUITABLE_SOURCE,
                     detail = "Exa returned no usable nutrition sources",
                 )
             }
-            if (publishSources) {
-                runCatching { searchProgressSink(documents.map(ExaNutritionDocument::url)) }
-            }
 
             extractionLatency = measureTimeMillis {
                 extraction = geminiExtractor.extract(
-                    config = geminiConfig,
+                    // Use the existing focused retry to spend reasoning only on failed items.
+                    config = if (focusedRetry && geminiConfig.isOpenRouterLuna() &&
+                        geminiConfig.reasoningEffort == AiReasoningEffort.DEFAULT
+                    ) geminiConfig.copy(reasoningEffort = AiReasoningEffort.LOW) else geminiConfig,
                     credential = geminiCredential(),
                     systemPrompt = GEMINI_NUTRITION_SYSTEM_PROMPT,
                     userPrompt = geminiNutritionPrompt(
@@ -859,16 +877,18 @@ private fun ParsedFoodItem.needsWeightPerPieceResearch(): Boolean =
         "stueck", "stuecke", "serving", "servings", "portion", "portionen",
     )
 
+private val nutritionPromptJson = Json { explicitNulls = false }
+
 internal fun geminiNutritionPrompt(
     intent: ParsedFoodIntent,
     documents: List<ExaNutritionDocument>,
     localeCountry: String?,
-    json: Json = Json { encodeDefaults = true; explicitNulls = false },
+    json: Json = nutritionPromptJson,
     /** Set on the second attempt for items the first pass could not resolve. */
     focusedRetry: Boolean = false,
     priorFailureNotes: List<String> = emptyList(),
 ): String = buildString {
-    appendLine("Original user input (exact): ${intent.originalText}")
+    // originalText is already in the serialized intent.
     appendLine("User locale country: ${localeCountry?.takeIf(String::isNotBlank) ?: "unknown"}")
     appendLine("Nomi parsed intent and authoritative quantity context:")
     appendLine(json.encodeToString(intent))
@@ -968,7 +988,9 @@ private fun ExaSearchResponse.toNutritionDocuments(): List<ExaNutritionDocument>
     results.mapNotNull { result ->
         val canonicalUrl = canonicalWebUrlOrNull(result.url) ?: return@mapNotNull null
         val pageText = result.text?.trim()?.takeIf(String::isNotBlank)
-        val content = (result.highlights + listOfNotNull(pageText))
+        // Full pages often already contain the excerpts. Keep every distinct piece of evidence.
+        val excerpts = result.highlights.filterNot { pageText?.contains(it.trim()) == true }
+        val content = (excerpts + listOfNotNull(pageText))
             .map(String::trim)
             .filter(String::isNotBlank)
             .distinct()
@@ -983,7 +1005,7 @@ private fun ExaSearchResponse.toNutritionDocuments(): List<ExaNutritionDocument>
             url = canonicalUrl,
             content = content,
         )
-    }.mapIndexed { index, document -> document.copy(sourceId = "exa-${index + 1}") }
+    }
 
 private const val MAX_EXA_DOCUMENT_CHARS = 4_500
 private const val MAX_EXA_PAGE_TEXT_CHARS = 10_000
@@ -1103,7 +1125,10 @@ private fun debugTrace(
 @Serializable
 private data class ExaSearchRequest(
     val query: String,
-    val type: String = "fast",
+    val type: String = EXA_SEARCH_TYPE,
+    val objective: String = "Find the exact food and variant in the requested market. Prefer official " +
+        "manufacturer or restaurant nutrition tables, then reliable food databases. Include the basis " +
+        "(per 100 g, 100 ml or serving), kcal, macros and weight or volume per item. Exclude unrelated variants.",
     val numResults: Int,
     val contents: ExaContentsRequest,
 )
@@ -1111,7 +1136,7 @@ private data class ExaSearchRequest(
 @Serializable
 private data class ExaContentsRequest(
     val highlights: ExaHighlightsRequest,
-    /** Absent unless the user turned on whole pages; Exa bills page text on its own. */
+    /** Whole pages add input tokens for the reader, so they are opt-in. */
     val text: ExaTextRequest? = null,
 )
 
@@ -1217,39 +1242,47 @@ private data class GeminiUsageMetadata(
 @Serializable
 private data class GeminiCandidate(val content: GeminiContent? = null)
 
-private val GEMINI_NUTRITION_EXTRACTION_SCHEMA: JsonObject = buildJsonObject {
-    put("type", "object")
-    put("additionalProperties", false)
-    put("required", stringArray("items", "overallConfidence", "error"))
-    put("properties", buildJsonObject {
-        put("items", buildJsonObject {
-            put("type", "array")
-            put("items", geminiNutritionItemSchema())
-        })
-        put("overallConfidence", nullableNumber(0.0, 1.0))
-        put("error", nullableString())
-    })
+// A strict schema normally forces eight mostly-null conversion fields per food. On Luna
+// one null replaces those fields when the source needs no conversion. Keep the same data
+// and evidence checks for counted items, packages and mass/volume conversions.
+private const val LUNA_EXTRACTION_HINT =
+    "\nUse compact JSON. Set conversion to null only if all its fields are unavailable or unnecessary. " +
+        "Include printed package sizes and any weight or volume needed to scale a serving or count. " +
+        "Keep calorieExplanation short and quote just the exact basis heading in sourceBasisText."
+
+private val conversionProperties = buildJsonObject {
+    put("sourceServingGramsEquivalent", nullableNumber(exclusiveMinimum = 0.0))
+    put("loggedServingGramsEquivalent", nullableNumber(exclusiveMinimum = 0.0))
+    put("resolvedVolumeMl", nullableNumber(exclusiveMinimum = 0.0))
+    put("sourceUnit", nullableString())
+    put("sourceUnitWeightGrams", nullableNumber(exclusiveMinimum = 0.0))
+    put("sourceUnitVolumeMl", nullableNumber(exclusiveMinimum = 0.0))
+    put("sourcePackageQuantity", nullableNumber(exclusiveMinimum = 0.0))
+    put("sourcePackageUnit", nullableString())
 }
 
-private fun geminiNutritionItemSchema(): JsonObject = buildJsonObject {
-    put("type", "object")
+private val GEMINI_NUTRITION_EXTRACTION_SCHEMA = nutritionSchema(groupConversions = false)
+private val LUNA_NUTRITION_SCHEMA = nutritionSchema(groupConversions = true)
+
+private fun nutritionSchema(groupConversions: Boolean): JsonObject = strictObject(buildJsonObject {
+    put("items", buildJsonObject {
+        put("type", "array")
+        put("items", geminiNutritionItemSchema(groupConversions))
+    })
+    put("overallConfidence", nullableNumber(0.0, 1.0))
+    put("error", nullableString())
+})
+
+private fun strictObject(properties: JsonObject, nullable: Boolean = false): JsonObject = buildJsonObject {
+    if (nullable) put("type", stringArray("object", "null")) else put("type", "object")
     put("additionalProperties", false)
-    put(
-        "required",
-        stringArray(
-            "name", "brand", "calories", "proteinGrams", "carbohydrateGrams", "fatGrams",
-            "calorieExplanation",
-            "fiberGrams", "sugarGrams", "saturatedFatGrams", "sodiumMilligrams",
-            "sourceId", "supportingSourceIds", "sourceProductName",
-            "sourceServingQuantity", "sourceServingUnit", "sourceServingGramsEquivalent",
-            "nutritionBasis", "sourceBasisText",
-            "loggedServingGramsEquivalent", "resolvedVolumeMl", "sourceUnit",
-            "sourceUnitWeightGrams", "sourceUnitVolumeMl",
-            "sourceCountry", "sourcePackageQuantity", "sourcePackageUnit", "isEstimate",
-            "uncertaintyPercent", "confidence", "assumptions",
-        ),
-    )
-    put("properties", buildJsonObject {
+    put("required", stringArray(*properties.keys.toTypedArray()))
+    put("properties", properties)
+}
+
+private fun geminiNutritionItemSchema(groupConversions: Boolean): JsonObject {
+    val conversion = conversionProperties
+    return strictObject(buildJsonObject {
         put("name", nonEmptyString())
         put("brand", nullableString())
         put("calories", nonNegativeNumber())
@@ -1266,25 +1299,42 @@ private fun geminiNutritionItemSchema(): JsonObject = buildJsonObject {
         put("sourceProductName", nullableString())
         put("sourceServingQuantity", positiveNumber())
         put("sourceServingUnit", nonEmptyString())
-        put("sourceServingGramsEquivalent", nullableNumber(exclusiveMinimum = 0.0))
         put("nutritionBasis", buildJsonObject {
             put("type", "string")
             put("enum", stringArray("PER_100_G", "PER_100_ML", "SOURCE_SERVING"))
         })
         put("sourceBasisText", nullableString())
-        put("loggedServingGramsEquivalent", nullableNumber(exclusiveMinimum = 0.0))
-        put("resolvedVolumeMl", nullableNumber(exclusiveMinimum = 0.0))
-        put("sourceUnit", nullableString())
-        put("sourceUnitWeightGrams", nullableNumber(exclusiveMinimum = 0.0))
-        put("sourceUnitVolumeMl", nullableNumber(exclusiveMinimum = 0.0))
         put("sourceCountry", nullableString())
-        put("sourcePackageQuantity", nullableNumber(exclusiveMinimum = 0.0))
-        put("sourcePackageUnit", nullableString())
         put("isEstimate", buildJsonObject { put("type", "boolean") })
         put("uncertaintyPercent", nullableNumber(0.0, 100.0))
         put("confidence", nullableNumber(0.0, 1.0))
         put("assumptions", stringList())
+        if (groupConversions) {
+            put("conversion", strictObject(conversion, nullable = true))
+        } else {
+            conversion.forEach { (key, value) -> put(key, value) }
+        }
     })
+}
+
+private fun Json.decodeLunaNutrition(content: String): GeminiNutritionExtraction {
+    val root = parseToJsonElement(content) as? JsonObject
+        ?: throw SerializationException("Expected a nutrition response object")
+    val items = root["items"] as? JsonArray ?: return decodeFromJsonElement(root)
+    val expanded = items.map { element ->
+        val item = element as? JsonObject ?: throw SerializationException("Expected a nutrition item")
+        when (val conversion = item["conversion"]) {
+            null, JsonNull -> JsonObject(item - "conversion")
+            is JsonObject -> {
+                if (conversion.keys.any { it !in conversionProperties }) {
+                    throw SerializationException("Unexpected conversion field")
+                }
+                JsonObject((item - "conversion") + conversion)
+            }
+            else -> throw SerializationException("Expected a conversion object or null")
+        }
+    }
+    return decodeFromJsonElement(JsonObject(root + ("items" to JsonArray(expanded))))
 }
 
 private fun nonEmptyString(): JsonObject = buildJsonObject {

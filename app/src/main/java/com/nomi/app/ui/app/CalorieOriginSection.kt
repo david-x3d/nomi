@@ -23,8 +23,6 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +45,6 @@ import com.nomi.app.ui.components.WebsiteFaviconUrl
 import com.nomi.app.ui.components.nomiCardBorder
 import com.nomi.app.ui.components.nomiCardContainerColor
 import com.nomi.app.ui.components.nomiCardShape
-import com.nomi.app.ui.theme.LocalPitchBlackSurfaces
 import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiMessage
@@ -78,11 +75,7 @@ internal fun CalorieOriginSection(entry: TodayFoodEntry) {
                 .padding(start = 4.dp)
                 .semantics { heading() },
         )
-        val tileColor = if (LocalPitchBlackSurfaces.current) {
-            nomiCardContainerColor()
-        } else {
-            MaterialTheme.colorScheme.surfaceBright
-        }
+        val tileColor = nomiCardContainerColor()
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = nomiCardShape(26.dp),
@@ -129,8 +122,6 @@ private fun SingleOrigin(entry: TodayFoodEntry) {
     } else {
         null
     }
-    // The source's own name is only worth a line when it says more than the origin title does:
-    // a page title does, "Manual entry" under "Entered by you" does not.
     val sourceName = entry.sourceName?.trim()?.takeIf(String::isNotEmpty)
         ?.takeIf { origin == NutritionOrigin.PUBLISHED_SOURCE || origin == NutritionOrigin.SAVED_VALUES }
         ?.let { nomiMessage(it) }
@@ -365,7 +356,6 @@ private fun Composition(breakdown: CalorieBreakdown) {
             )
             return@Column
         }
-        CompositionBar(breakdown)
         breakdown.macros.forEach { macro -> MacroRow(macro, locale) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         TotalRow(
@@ -411,23 +401,24 @@ private fun Composition(breakdown: CalorieBreakdown) {
 
 /** One bar, split by energy share, so the balance of the food is visible before any number. */
 @Composable
-private fun CompositionBar(breakdown: CalorieBreakdown) {
+internal fun CompositionBar(breakdown: CalorieBreakdown) {
+    val ordered = breakdown.macros.sortedBy { it.macronutrient.ordinal }
     val locale = nomiLocale()
-    val labels = breakdown.macros.map { it.macronutrient.label() }
-    val description = breakdown.macros.mapIndexed { index, macro ->
+    val labels = ordered.map { it.macronutrient.label() }
+    val description = ordered.mapIndexed { index, macro ->
         "${labels[index]} ${formatPercent(macro.share, locale)}"
     }.joinToString(", ")
-    val colors = breakdown.macros.map { it.macronutrient.color() }
+    val colors = ordered.map { it.macronutrient.color() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(14.dp)
+            .height(9.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .semantics { contentDescription = description },
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        breakdown.macros.forEachIndexed { index, macro ->
+        ordered.forEachIndexed { index, macro ->
             if (macro.share <= 0.0) return@forEachIndexed
             Box(
                 modifier = Modifier

@@ -12,6 +12,10 @@ internal val libraryTranslations: Map<String, NomiTranslation> = mapOf(
         it = "Scegli la data", nl = "Datum kiezen", pt = "Escolher data",
         sq = "Zgjidh datën", sv = "Välj datum", tr = "Tarih seç",
     ),
+    "Search food library" to NomiTranslation(
+        de = "Lebensmittel suchen", es = "Buscar en la biblioteca", fr = "Rechercher un aliment", it = "Cerca alimenti",
+        nl = "Zoek in bibliotheek", pt = "Pesquisar alimentos", sq = "Kërko ushqime", sv = "Sök i biblioteket", tr = "Yiyecek ara",
+    ),
     "Search history" to NomiTranslation(
         de = "Verlauf durchsuchen", es = "Buscar en el historial",
         fr = "Rechercher dans l’historique", it = "Cerca nella cronologia",

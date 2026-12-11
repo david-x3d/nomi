@@ -41,7 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -76,11 +76,13 @@ import com.nomi.app.ui.components.NomiFox
 import com.nomi.app.ui.components.NomiFoxMood
 import com.nomi.app.ui.components.NomiMenu
 import com.nomi.app.ui.components.NomiMenuItem
+import com.nomi.app.ui.components.JournalSearch
 import com.nomi.app.ui.components.NomiTextField
 import com.nomi.app.ui.components.NomiTonalBackButton
 import com.nomi.app.ui.components.hairlineOnPitchBlack
 import com.nomi.app.ui.format.quantityDisplay
 import com.nomi.app.ui.localization.nomiFormat
+import com.nomi.app.ui.today.formatted
 import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.theme.nomiFadeMotionSpec
@@ -125,7 +127,7 @@ fun HistoryScreen(
     if (selection != null) {
         BackHandler(onBack = onCancelSelection)
     }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val pageContainerColor = settingsPageColor()
     Scaffold(
         modifier = modifier
@@ -134,7 +136,7 @@ fun HistoryScreen(
         containerColor = pageContainerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         topBar = {
-            LargeFlexibleTopAppBar(
+            TopAppBar(
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = pageContainerColor,
@@ -212,12 +214,11 @@ fun HistoryScreen(
         ) {
             if (selection == null) {
                 item {
-                    NomiTextField(
-                        value = state.query,
-                        onValueChange = onQueryChanged,
+                    JournalSearch(
+                        query = state.query,
+                        onChange = onQueryChanged,
                         label = nomiString("Search history"),
                         placeholder = nomiString("Toast, McDonald's, Banana…"),
-                        leadingIcon = Icons.Default.Search,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
@@ -487,8 +488,8 @@ private fun DayCard(
         Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             DaySummary(
                 day = day,
@@ -599,13 +600,13 @@ private fun DaySummary(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = day.calories.roundToInt().toString(),
+                        text = day.calories.roundToInt().formatted(locale),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = if (day.calorieTarget > 0.0) {
-                            " / ${day.calorieTarget.roundToInt()} kcal"
+                            " / ${day.calorieTarget.roundToInt().formatted(locale)} kcal"
                         } else {
                             " kcal"
                         },
@@ -630,26 +631,10 @@ private fun DaySummary(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Order and colours follow the rings on Today, so a macro is the same colour
-                // wherever it is met.
-                MacroValue(
-                    label = nomiString("Carbs"),
-                    grams = day.carbohydrateGrams,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                MacroValue(
-                    label = nomiString("Protein"),
-                    grams = day.proteinGrams,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.weight(1f),
-                )
-                MacroValue(
-                    label = nomiString("Fat"),
-                    grams = day.fatGrams,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.weight(1f),
-                )
+                val colors = MaterialTheme.colorScheme
+                MacroValue(nomiString("Protein"), day.proteinGrams, colors.primary, Modifier.weight(1f))
+                MacroValue(nomiString("Carbs"), day.carbohydrateGrams, colors.secondary, Modifier.weight(1f))
+                MacroValue(nomiString("Fat"), day.fatGrams, colors.tertiary, Modifier.weight(1f))
             }
         }
     }

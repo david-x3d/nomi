@@ -103,6 +103,7 @@ internal fun rememberBackupActions(
             scope.launch {
                 runCatching { container.backupService.importValidated(inspection) }
                     .onSuccess {
+                        container.recentFoodAnalysisCache.clear()
                         container.reminderScheduler.reconcileFrom(container.preferencesStore)
                         onRestored()
                         showMessage(backupRestoredMessage)

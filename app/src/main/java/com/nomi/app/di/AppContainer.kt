@@ -8,12 +8,14 @@ import com.nomi.app.data.export.NomiDiaryExportService
 import com.nomi.app.data.local.NomiDatabase
 import com.nomi.app.data.preferences.DataStoreAppPreferencesStore
 import com.nomi.app.data.remote.SharedHttpClientFactory
+import com.nomi.app.data.remote.ai.CachedExaSearch
 import com.nomi.app.data.remote.ai.ExaGeminiHttpClient
 import com.nomi.app.data.remote.ai.OpenAiCompatibleClient
 import com.nomi.app.data.remote.openfoodfacts.OpenFoodFactsClient
 import com.nomi.app.data.repository.NomiRepository
 import com.nomi.app.data.security.AndroidKeystoreSecureSecretStore
 import com.nomi.app.data.security.SecureSecretStore
+import com.nomi.app.domain.usecase.RecentFoodAnalysisCache
 import com.nomi.app.integration.health.HealthConnectManager
 import com.nomi.app.integration.logging.PendingLoggingManager
 import com.nomi.app.integration.notifications.ReminderScheduler
@@ -42,6 +44,9 @@ class AppContainer(context: Context) {
             onUsageRecorded = usageRecorder::record,
         )
     }
+    // Each queued meal creates its own provider access. Share searches across those workers.
+    internal val cachedExaSearch by lazy { CachedExaSearch(exaGeminiClient) }
+    internal val recentFoodAnalysisCache = RecentFoodAnalysisCache()
     val openFoodFacts: OpenFoodFactsClient by lazy {
         OpenFoodFactsClient.withSharedOkHttp(sharedOkHttpClient)
     }

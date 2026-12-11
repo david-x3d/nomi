@@ -112,6 +112,8 @@ fun AiSettingsScreen(
     // the page; otherwise it stays folded until asked for.
     val perTask = setup is AiKeySetup.PerTask
     var tasksExpanded by rememberSaveable(perTask) { mutableStateOf(perTask) }
+    var editingKeys by rememberSaveable { mutableStateOf(false) }
+    val showKeys = state.aiSetupNeeded || editingKeys || keyEntry.isChecking
 
     SettingsSubpageScaffold(
         title = nomiString("AI provider"),
@@ -126,7 +128,19 @@ fun AiSettingsScreen(
                 AiStatusCard(ready = !state.aiSetupNeeded, setup = setup)
             }
 
-            if (!perTask) {
+            if (!perTask && !state.aiSetupNeeded) {
+                item(key = "key-toggle") {
+                    SettingsExpander(
+                        icon = { Icon(Icons.Default.Key, null) },
+                        title = if (setup is AiKeySetup.Single) nomiString("API key") else nomiString("API keys"),
+                        supporting = if (showKeys) nomiString("Leave blank to keep existing key")
+                        else keyEntry.message?.let { nomiMessage(it) } ?: state.aiSummary(),
+                        expanded = showKeys,
+                        onToggle = { editingKeys = !editingKeys },
+                    )
+                }
+            }
+            if (!perTask && showKeys) {
                 item(key = "key") {
                     // On the page rather than in a card: a field is cut from the same tone as a
                     // card, and inside one it stopped looking like somewhere to type.
@@ -265,7 +279,7 @@ fun AiSettingsScreen(
                         ToggleSetting(
                             icon = { Icon(Icons.AutoMirrored.Filled.Article, contentDescription = null) },
                             title = nomiString("Read whole source pages"),
-                            supporting = nomiString("Exa gives the AI each page's full text instead of excerpts. Finds nutrition more reliably, but uses more Exa and AI credits."),
+                            supporting = nomiString("Full pages can help find missing nutrition facts. They take longer to read and use more AI tokens."),
                             checked = state.exaFullPageText,
                             onCheckedChange = onExaFullPageTextChanged,
                             iconColor = MaterialTheme.colorScheme.secondary,
@@ -370,8 +384,8 @@ private fun AiStatusCard(ready: Boolean, setup: AiKeySetup) {
                     text = when (setup) {
                         is AiKeySetup.GeminiWithExa -> nomiString("Nomi has no AI credits of its own. Google Gemini reads what you log and Exa finds the nutrition sources, each on a key that is yours.")
                         is AiKeySetup.ProviderWithExa -> nomiFormat(
-                            "Nomi has no AI credits of its own. Every lookup runs on your {0} key, and one key covers every task.",
-                            "${setup.readerProvider.localizedDisplayName()} + Exa",
+                            "{0} and Exa each use their own API key.",
+                            setup.readerProvider.localizedDisplayName(),
                         )
                         is AiKeySetup.Single -> nomiFormat(
                             "Nomi has no AI credits of its own. Every lookup runs on your {0} key, and one key covers every task.",
@@ -436,7 +450,7 @@ private fun SettingsExpander(
         onClick = onToggle,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         shape = SettingsRowShape,
-        color = Color.Transparent,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         ListItem(
             headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },

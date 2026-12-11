@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import com.nomi.app.ui.logging.FoodLoggingUiState
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -295,7 +297,6 @@ private fun NomiMain(
                     onOpenHistory = { navController.navigate(Routes.HISTORY) },
                     onFoodClick = { navController.navigate(Routes.food(it)) },
                     onDeleteFood = viewModel::deleteFoodLogForUndo,
-                    onDeleteFoodImmediately = viewModel::deleteFoodLog,
                     onUndoDeleteFood = viewModel::undoDeletedFoodLog,
                     onDuplicateFood = viewModel::duplicateFoodLog,
                     onFavoriteFood = viewModel::favoriteFoodLog,
@@ -363,7 +364,6 @@ private fun NomiMain(
                     onLanguage = viewModel::setLanguage,
                     onUnits = viewModel::setUnits,
                     onActivityAdjustment = viewModel::setActivityAdjustment,
-                    onGoalsCardStyle = viewModel::setGoalsCardStyle,
                     onReminderTime = viewModel::setReminderTime,
                     onProfile = { navController.navigate(Routes.PROFILE) },
                     onNutrition = { navController.navigate(Routes.PLAN) },
@@ -386,9 +386,15 @@ private fun NomiMain(
 
             composable(Routes.LOGGING) {
                 val loggingState by viewModel.loggingState.collectAsStateWithLifecycle()
+                val manual = (loggingState as? FoodLoggingUiState.Manual)?.draft
+                val leave: () -> Unit = {
+                    if (manual?.isEmptyForm == true) viewModel.dismissLoggingDraft()
+                    navController.popBackStack()
+                }
+                BackHandler(enabled = manual != null, onBack = leave)
                 FoodLoggingScreen(
                     state = loggingState,
-                    onBack = { navController.popBackStack() },
+                    onBack = leave,
                     onTextChanged = viewModel::updateLoggingText,
                     onMealCategoryChanged = viewModel::updateLoggingMealCategory,
                     onAnalyze = viewModel::analyzeText,

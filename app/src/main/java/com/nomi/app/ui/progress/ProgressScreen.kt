@@ -12,7 +12,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
@@ -38,18 +35,15 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -69,6 +63,9 @@ import androidx.compose.ui.unit.dp
 import com.nomi.app.domain.UnitFormatter
 import com.nomi.app.ui.components.ExpressiveBadgeStyle
 import com.nomi.app.ui.components.NomiCard
+import com.nomi.app.ui.components.JournalChoices
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import com.nomi.app.ui.components.NomiTonalBackButton
 import com.nomi.app.ui.components.NomiExpressiveBadge
 import com.nomi.app.ui.localization.nomiFormat
@@ -82,6 +79,7 @@ import com.nomi.app.ui.theme.nomiProgressMotionSpec
 import com.nomi.app.ui.today.formatted
 import com.nomi.app.domain.calculator.AdaptiveTdeeEstimate
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -96,16 +94,14 @@ fun ProgressScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
-    // The title collapses into the bar as you read down, which is what gives a Material screen
-    // its sense of depth without adding a single element to it.
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val pageContainerColor = settingsPageColor()
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            TopAppBar(
                 title = { Text(nomiString("Progress")) },
                 navigationIcon = { if (onBack != null) NomiTonalBackButton(onClick = onBack) },
                 scrollBehavior = scrollBehavior,
@@ -122,23 +118,11 @@ fun ProgressScreen(
             contentPadding = innerPadding,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(ProgressRange.entries) { range ->
-                        FilterChip(
-                            selected = range == state.range,
-                            onClick = { onRangeChanged(range) },
-                            label = { Text(range.label()) },
-                            shape = MaterialTheme.shapes.large,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            ),
-                        )
-                    }
-                }
+            item(key = "range") {
+                JournalChoices(
+                    ProgressRange.entries, state.range, { it.label() }, onRangeChanged,
+                    Modifier.padding(horizontal = 16.dp), columns = 3,
+                )
             }
             item(key = "weight") {
                 WeightSection(state, metric, onAddWeight, Modifier.padding(horizontal = 16.dp))
@@ -345,7 +329,7 @@ private fun WeightSection(
         ),
         contentPadding = PaddingValues(16.dp),
         spacing = 12.dp,
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -403,14 +387,17 @@ private fun WeightSection(
                 metric = metric,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(2f),
+                    .aspectRatio(2.7f),
             )
-            // The change, stated once. The chart shows the shape of the line; this is the sentence
-            // the shape is for, and it is the number people actually come to this page for.
+            val dateFormat = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(state.weights.first().date.format(dateFormat), style = MaterialTheme.typography.labelMedium)
+                Text(state.weights.last().date.format(dateFormat), style = MaterialTheme.typography.labelMedium)
+            }
             Text(
                 text = weightChangeSummary(state, metric, locale),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -421,14 +408,6 @@ private fun WeightSection(
                         label = nomiString("Starting"),
                         value = UnitFormatter.formatWeight(it, metric, locale),
                         modifier = Modifier.weight(1f),
-                    )
-                }
-                state.weights.lastOrNull()?.let {
-                    ProgressStat(
-                        label = nomiString("Current"),
-                        value = UnitFormatter.formatWeight(it.kilograms, metric, locale),
-                        modifier = Modifier.weight(1f),
-                        emphasized = true,
                     )
                 }
                 state.targetWeightKg?.let {
@@ -462,7 +441,7 @@ private fun weightChangeSummary(state: ProgressUiState, metric: Boolean, locale:
     val last = state.weights.lastOrNull()?.kilograms ?: return ""
     val delta = last - first
     if (kotlin.math.abs(delta) < 0.05) return nomiString("Your weight has held steady.")
-    val amount = UnitFormatter.formatNumber(kotlin.math.abs(delta), metric, locale)
+    val amount = UnitFormatter.formatNumber(UnitFormatter.weightValue(abs(delta), metric, locale), metric, locale)
     val unit = UnitFormatter.weightUnit(metric)
     return if (delta < 0) {
         nomiFormat("{0} {1} down over this range.", amount, unit)
@@ -482,17 +461,13 @@ private fun WeightChart(
     val primary = MaterialTheme.colorScheme.primary
     val tertiary = MaterialTheme.colorScheme.tertiary
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    val chartReveal = remember { Animatable(0f) }
-    LaunchedEffect(points, targetKg) {
-        chartReveal.snapTo(0f)
-        chartReveal.animateTo(1f, animationSpec = nomiProgressMotionSpec())
-    }
+    val positions = remember(points) { weightChartPositions(points) }
     val min = (points.minOf { it.kilograms }.let { if (targetKg != null) minOf(it, targetKg) else it } - 1).toFloat()
     val max = (points.maxOf { it.kilograms }.let { if (targetKg != null) maxOf(it, targetKg) else it } + 1).toFloat()
     val summary = nomiFormat(
-        "Weight trend from {0} to {1} kilograms across {2} measurements",
-        UnitFormatter.formatNumber(UnitFormatter.weightValue(points.first().kilograms, metric, locale), metric, locale) + " " + UnitFormatter.weightUnit(metric),
-        UnitFormatter.formatNumber(UnitFormatter.weightValue(points.last().kilograms, metric, locale), metric, locale) + " " + UnitFormatter.weightUnit(metric),
+        "Weight trend from {0} to {1} across {2} measurements",
+        UnitFormatter.formatWeight(points.first().kilograms, metric, locale),
+        UnitFormatter.formatWeight(points.last().kilograms, metric, locale),
         points.size,
     )
     Canvas(modifier = modifier.semantics { contentDescription = summary }) {
@@ -506,9 +481,8 @@ private fun WeightChart(
         val fillPath = Path()
         var lastX = 0f
         points.forEachIndexed { index, point ->
-            val x = if (points.lastIndex == 0) 0f else index.toFloat() / points.lastIndex * size.width
-            val settledY = size.height - ((point.kilograms.toFloat() - min) / (max - min)) * size.height
-            val y = size.height + (settledY - size.height) * chartReveal.value
+            val x = positions[index] * size.width
+            val y = size.height - ((point.kilograms.toFloat() - min) / (max - min)) * size.height
             if (index == 0) {
                 path.moveTo(x, y)
                 fillPath.moveTo(x, size.height)
@@ -544,10 +518,11 @@ private fun WeightChart(
             )
         }
         points.forEachIndexed { index, point ->
-            val x = if (points.lastIndex == 0) 0f else index.toFloat() / points.lastIndex * size.width
-            val settledY = size.height - ((point.kilograms.toFloat() - min) / (max - min)) * size.height
-            val y = size.height + (settledY - size.height) * chartReveal.value
-            drawCircle(primary, radius = 4.dp.toPx(), center = Offset(x, y))
+            val x = positions[index] * size.width
+            val y = size.height - ((point.kilograms.toFloat() - min) / (max - min)) * size.height
+            if (index == points.lastIndex || index == 0 || points.size <= 16) {
+                drawCircle(primary, radius = 4.dp.toPx(), center = Offset(x, y))
+            }
         }
     }
 }

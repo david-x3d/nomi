@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -25,20 +23,15 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,9 +51,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ui.components.ExpressiveBadgeStyle
-import com.nomi.app.ui.components.NomiCard
+import com.nomi.app.ui.components.JournalChoices
+import com.nomi.app.ui.components.JournalSearch
+import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.components.NomiExpressiveBadge
-import com.nomi.app.ui.components.NomiTonalBackButton
 import com.nomi.app.ui.components.expressiveGroupedTileShape
 import com.nomi.app.ui.components.nomiCardBorder
 import com.nomi.app.ui.components.nomiCardContainerColor
@@ -104,10 +98,14 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     var selected by rememberSaveable(initialKind) { mutableStateOf(initialKind) }
-    val items = when (selected) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val source = when (selected) {
         LibraryItemKind.RECENT -> state.recent
         LibraryItemKind.FAVORITE -> state.favorites
         LibraryItemKind.SAVED_MEAL -> state.savedMeals
+    }
+    val items = if (query.isBlank()) source else source.filter {
+        it.title.contains(query.trim(), ignoreCase = true) || it.subtitle.contains(query.trim(), ignoreCase = true)
     }
     val pageContainerColor = settingsPageColor()
     SettingsSubpageScaffold(
@@ -122,27 +120,22 @@ fun LibraryScreen(
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            item {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            item(key = "library-controls") {
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(LibraryItemKind.entries) { kind ->
-                        FilterChip(
-                            selected = kind == selected,
-                            onClick = { selected = kind },
-                            label = { Text(kind.localizedLabel()) },
-                            shape = MaterialTheme.shapes.large,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            ),
-                            leadingIcon = { Icon(kind.icon, contentDescription = null) },
-                        )
+                    JournalChoices(LibraryItemKind.entries, selected, { it.localizedLabel() }, { selected = it })
+                    if (source.isNotEmpty() || query.isNotEmpty()) {
+                        JournalSearch(query, { query = it }, nomiString("Search food library"))
                     }
                 }
             }
-            if (items.isEmpty()) {
+            if (items.isEmpty() && query.isNotBlank()) {
+                item {
+                    Text(nomiFormat("No foods match “{0}”.", query.trim()), Modifier.padding(24.dp))
+                }
+            } else if (items.isEmpty()) {
                 item {
                     val emptyTileColor = if (LocalPitchBlackSurfaces.current) {
                         nomiCardContainerColor()
@@ -218,12 +211,7 @@ private fun LibraryRow(
 ) {
     val haptics = rememberNomiHaptics()
     val deleteLabel = nomiString("Delete")
-    val tileColor = if (LocalPitchBlackSurfaces.current) {
-        nomiCardContainerColor()
-    } else {
-        MaterialTheme.colorScheme.surfaceBright
-    }
-
+    val tileColor = nomiCardContainerColor()
     if (pending != null) {
         Surface(
             modifier = modifier.fillMaxWidth(),
@@ -248,14 +236,6 @@ private fun LibraryRow(
         return
     }
 
-    val (badgeBg, badgeFg) = when (item.kind) {
-        LibraryItemKind.RECENT ->
-            MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-        LibraryItemKind.FAVORITE ->
-            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        LibraryItemKind.SAVED_MEAL ->
-            MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-    }
     val press = rememberNomiPressFeedback(pressedScale = 0.985f)
     val content: @Composable () -> Unit = {
         Surface(
@@ -284,21 +264,11 @@ private fun LibraryRow(
                     Text(item.title, style = MaterialTheme.typography.titleMedium)
                 },
                 supportingContent = { Text(item.subtitle) },
-                leadingContent = {
-                    NomiExpressiveBadge(
-                        icon = item.kind.icon,
-                        style = item.kind.badgeStyle(),
-                        containerColor = badgeBg,
-                        contentColor = badgeFg,
-                        padding = 10.dp,
-                        iconSize = 19.dp,
-                    )
-                },
                 trailingContent = {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),

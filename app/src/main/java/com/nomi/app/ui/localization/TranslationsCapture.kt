@@ -289,16 +289,11 @@ internal val captureTranslations: Map<String, NomiTranslation> = mapOf(
         sq = "Fotografo një faqe tjetër", sv = "Fotografera en sida till",
         tr = "Başka bir sayfa fotoğrafla",
     ),
-    "{0} of {1} dishes · {2} page(s)" to NomiTranslation(
-        de = "{0} von {1} Gerichten · {2} Seite(n)",
-        es = "{0} de {1} platos · {2} página(s)",
-        fr = "{0} plats sur {1} · {2} page(s)",
-        it = "{0} di {1} piatti · {2} pagina/e",
-        nl = "{0} van {1} gerechten · {2} pagina('s)",
-        pt = "{0} de {1} pratos · {2} página(s)",
-        sq = "{0} nga {1} pjata · {2} faqe",
-        sv = "{0} av {1} rätter · {2} sida/sidor",
-        tr = "{1} yemekten {0} tanesi · {2} sayfa",
+    "Dishes {0}/{1} · Pages {2}" to NomiTranslation(
+        de = "Gerichte {0}/{1} · Seiten {2}", es = "Platos {0}/{1} · Páginas {2}",
+        fr = "Plats {0}/{1} · Pages {2}", it = "Piatti {0}/{1} · Pagine {2}",
+        nl = "Gerechten {0}/{1} · Pagina’s {2}", pt = "Pratos {0}/{1} · Páginas {2}",
+        sq = "Gatime {0}/{1} · Faqe {2}", sv = "Rätter {0}/{1} · Sidor {2}", tr = "Yemekler {0}/{1} · Sayfa {2}",
     ),
     "Add {0} selected dish" to NomiTranslation(
         de = "{0} ausgewählte Position hinzufügen", es = "Añadir {0} plato seleccionado",

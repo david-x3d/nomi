@@ -13,7 +13,6 @@ import com.nomi.app.data.preferences.ProviderSelection
 import com.nomi.app.data.preferences.legacyProvider
 import com.nomi.app.data.preferences.providerSelection
 import com.nomi.app.data.preferences.recommendedProvider
-import com.nomi.app.data.remote.ai.CachedExaSearch
 import com.nomi.app.data.remote.ai.ExaGeminiNutritionProvider
 import com.nomi.app.data.remote.ai.ExaNutritionSearchGateway
 import com.nomi.app.data.remote.ai.OpenAiCompatibleProviders
@@ -52,9 +51,6 @@ internal class AiProviderAccess(
         MutableStateFlow<Map<ProviderPipeline, ProviderKeyPresence>>(emptyMap())
     val keyPresence: StateFlow<Map<ProviderPipeline, ProviderKeyPresence>> =
         mutableKeyPresence.asStateFlow()
-    private val cachedExaSearch: ExaNutritionSearchGateway by lazy {
-        CachedExaSearch(container.exaGeminiClient)
-    }
 
     /** One policy owns the order: primary research, configured fallback research, then estimate. */
     suspend fun researchNutrition(
@@ -216,7 +212,7 @@ internal class AiProviderAccess(
         config: AiProviderConfig,
         readerCredential: AiRuntimeCredential,
         exaCredential: AiRuntimeCredential,
-        exaSearch: ExaNutritionSearchGateway = cachedExaSearch,
+        exaSearch: ExaNutritionSearchGateway = container.cachedExaSearch,
         onResearchSources: suspend (List<String>) -> Unit = {},
     ) = ExaGeminiNutritionProvider(
         exaSearch = exaSearch,
@@ -481,7 +477,8 @@ internal class AiProviderAccess(
                     storedId = exaSecretId(),
                     missingMessage = "Enter an Exa API key before testing this provider.",
                 ) { exaCredential ->
-                    exaResearchProvider(config, readerCredential, exaCredential)
+                    // Always authenticate the key being tested, even on a warm cache.
+                    exaResearchProvider(config, readerCredential, exaCredential, exaSearch = container.exaGeminiClient)
                         .researchNutrition(providerConnectionTestIntent())
                 }
             }

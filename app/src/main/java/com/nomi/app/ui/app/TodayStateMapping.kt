@@ -4,7 +4,6 @@ import com.nomi.app.data.local.entity.FoodLogEntity
 import com.nomi.app.data.local.entity.NutritionPlanEntity
 import com.nomi.app.data.local.entity.NutritionValues
 import com.nomi.app.data.local.entity.citedUrlList
-import com.nomi.app.data.preferences.GoalsCardStyle
 import com.nomi.app.data.preferences.MicronutrientPreferences
 import com.nomi.app.data.preferences.enabledMicronutrients
 import com.nomi.app.data.preferences.resolvedTarget
@@ -42,7 +41,6 @@ internal fun mapToday(
     logs: List<FoodLogEntity>,
     plan: NutritionPlanEntity?,
     micronutrients: MicronutrientPreferences,
-    goalsCardStyle: GoalsCardStyle,
     freshInputs: Map<String, String>,
     language: NomiLanguage,
     fallbackZone: ZoneId,
@@ -57,7 +55,6 @@ internal fun mapToday(
         fat = MacroProgress(totals.fatGrams, plan?.fatTargetGrams ?: 65.0),
         micronutrients = micronutrients.toProgress(logs, totals),
         entries = logs.toGroupedTodayEntries(language, fallbackZone, freshInputs),
-        goalsCardStyle = goalsCardStyle,
     )
 }
 

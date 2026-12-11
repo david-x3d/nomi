@@ -83,11 +83,6 @@ internal val settingsTranslations: Map<String, NomiTranslation> = mapOf(
         de = "Einheiten", es = "Unidades", fr = "Unités", it = "Unità", nl = "Eenheden",
         pt = "Unidades", sq = "Njësitë", sv = "Enheter", tr = "Birimler",
     ),
-    "Goals view" to NomiTranslation(
-        de = "Ziele-Ansicht", es = "Vista de objetivos", fr = "Vue des objectifs",
-        it = "Vista degli obiettivi", nl = "Doelenweergave", pt = "Vista de objetivos",
-        sq = "Pamja e objektivave", sv = "Målvy", tr = "Hedef görünümü",
-    ),
     "Never time out" to NomiTranslation(
         de = "Kein Zeitlimit", es = "Sin tiempo de espera", fr = "Aucun délai d’attente",
         it = "Nessun timeout", nl = "Nooit time-out", pt = "Sem limite de tempo",
@@ -301,17 +296,6 @@ internal val settingsTranslations: Map<String, NomiTranslation> = mapOf(
         sv = "{0} - en måltid på 500-700 kcal räknas som {1}.",
         tr = "{0} - 500-700 kcal’lik bir öğün {1} sayılır.",
     ),
-    "Calories and bars" to NomiTranslation(
-        de = "Kalorien und Balken", es = "Calorías y barras", fr = "Calories et barres",
-        it = "Calorie e barre", nl = "Calorieën en balken", pt = "Calorias e barras",
-        sq = "Kalori dhe shtylla", sv = "Kalorier och staplar", tr = "Kaloriler ve çubuklar",
-    ),
-    "One card with rings" to NomiTranslation(
-        de = "Eine Karte mit Ringen", es = "Una tarjeta con anillos",
-        fr = "Une carte avec des anneaux", it = "Una scheda con anelli",
-        nl = "Eén kaart met ringen", pt = "Um cartão com anéis",
-        sq = "Një kartë me unaza", sv = "Ett kort med ringar", tr = "Halkalı tek kart",
-    ),
     "Underestimate more" to NomiTranslation(
         de = "Stärker unterschätzen", es = "Subestimar más", fr = "Sous-estimer davantage",
         it = "Sottostimare di più", nl = "Sterker onderschatten", pt = "Subestimar mais",
@@ -428,6 +412,17 @@ internal val settingsTranslations: Map<String, NomiTranslation> = mapOf(
     "High" to NomiTranslation(
         de = "Hoch", es = "Alto", fr = "Élevé", it = "Alto", nl = "Hoog",
         pt = "Alto", sq = "I lartë", sv = "Hög", tr = "Yüksek",
+    ),
+    "API keys" to NomiTranslation(
+        de = "API-Schlüssel", es = "Claves de API", fr = "Clés API", it = "Chiavi API", nl = "API-sleutels",
+        pt = "Chaves de API", sq = "Çelësat API", sv = "API-nycklar", tr = "API anahtarları",
+    ),
+    "{0} and Exa each use their own API key." to NomiTranslation(
+        de = "{0} und Exa verwenden jeweils einen eigenen API-Schlüssel.",
+        es = "{0} y Exa usan una clave de API cada uno.", fr = "{0} et Exa utilisent chacun leur propre clé API.",
+        it = "{0} ed Exa usano ciascuno la propria chiave API.", nl = "{0} en Exa gebruiken elk hun eigen API-sleutel.",
+        pt = "{0} e Exa usam, cada um, a sua própria chave de API.", sq = "{0} dhe Exa përdorin secili çelësin e vet API.",
+        sv = "{0} och Exa använder varsin API-nyckel.", tr = "{0} ve Exa ayrı API anahtarları kullanır.",
     ),
     "API key" to NomiTranslation(
         de = "API-Schlüssel", es = "Clave de API", fr = "Clé d’API", it = "Chiave API",
@@ -751,16 +746,16 @@ internal val settingsTranslations: Map<String, NomiTranslation> = mapOf(
         sv = "Läs hela källsidor",
         tr = "Kaynak sayfaların tamamını oku",
     ),
-    "Exa gives the AI each page's full text instead of excerpts. Finds nutrition more reliably, but uses more Exa and AI credits." to NomiTranslation(
-        de = "Exa gibt der KI den vollständigen Text jeder Seite statt nur Ausschnitte. Findet Nährwerte zuverlässiger, verbraucht aber mehr Exa- und KI-Guthaben.",
-        es = "Exa da a la IA el texto completo de cada página en lugar de fragmentos. Encuentra los valores nutricionales con más fiabilidad, pero consume más créditos de Exa y de IA.",
-        fr = "Exa transmet à l’IA le texte complet de chaque page au lieu d’extraits. Les valeurs nutritionnelles sont trouvées plus sûrement, mais cela consomme plus de crédits Exa et IA.",
-        it = "Exa fornisce all’IA il testo completo di ogni pagina invece di estratti. Trova i valori nutrizionali in modo più affidabile, ma consuma più crediti Exa e IA.",
-        nl = "Exa geeft de AI de volledige tekst van elke pagina in plaats van fragmenten. Vindt voedingswaarden betrouwbaarder, maar verbruikt meer Exa- en AI-tegoed.",
-        pt = "O Exa dá à IA o texto completo de cada página em vez de excertos. Encontra os valores nutricionais com mais fiabilidade, mas gasta mais créditos do Exa e de IA.",
-        sq = "Exa i jep IA-së tekstin e plotë të çdo faqeje në vend të fragmenteve. Gjen vlerat ushqyese më me siguri, por harxhon më shumë kredite Exa dhe IA.",
-        sv = "Exa ger AI:n hela texten på varje sida i stället för utdrag. Hittar näringsvärden mer tillförlitligt, men förbrukar mer Exa- och AI-krediter.",
-        tr = "Exa, yapay zekâya alıntılar yerine her sayfanın tam metnini verir. Besin değerlerini daha güvenilir bulur, ancak daha fazla Exa ve yapay zekâ kredisi harcar.",
+    "Full pages can help find missing nutrition facts. They take longer to read and use more AI tokens." to NomiTranslation(
+        de = "Ganze Seiten können fehlende Nährwerte liefern. Das Lesen dauert länger und verbraucht mehr KI-Tokens.",
+        es = "Las páginas completas pueden aportar datos nutricionales que faltan. Leerlas lleva más tiempo y consume más tokens de IA.",
+        fr = "Les pages complètes peuvent fournir les valeurs nutritionnelles manquantes. Leur lecture prend plus de temps et consomme plus de jetons d’IA.",
+        it = "Le pagine intere possono fornire i valori nutrizionali mancanti. Leggerle richiede più tempo e più token IA.",
+        nl = "Hele pagina’s kunnen ontbrekende voedingswaarden bevatten. Het lezen kost meer tijd en AI-tokens.",
+        pt = "As páginas completas podem fornecer valores nutricionais em falta. A leitura demora mais e consome mais tokens de IA.",
+        sq = "Faqet e plota mund të kenë vlerat ushqyese që mungojnë. Leximi kërkon më shumë kohë dhe më shumë tokenë të IA-së.",
+        sv = "Hela sidor kan innehålla näringsvärden som saknas. Läsningen tar längre tid och förbrukar fler AI-token.",
+        tr = "Tam sayfalar eksik besin değerlerini içerebilir. Bunları okumak daha uzun sürer ve daha fazla yapay zekâ jetonu tüketir.",
     ),
     "Compare OpenRouter models" to NomiTranslation(
         de = "OpenRouter-Modelle vergleichen", es = "Comparar modelos de OpenRouter",

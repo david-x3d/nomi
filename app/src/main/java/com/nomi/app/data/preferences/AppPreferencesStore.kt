@@ -39,7 +39,6 @@ interface AppPreferencesStore {
     suspend fun setAiDebugEnabled(enabled: Boolean)
     suspend fun setAdjustTargetFromActivity(enabled: Boolean)
     suspend fun setCalorieEstimateBias(bias: CalorieEstimateBias)
-    suspend fun setGoalsCardStyle(style: GoalsCardStyle)
     suspend fun setAiRequestTimeoutDisabled(disabled: Boolean)
     suspend fun setExaFullPageText(enabled: Boolean)
     suspend fun setOpenRouterPreferredProvider(slug: String)
@@ -159,10 +158,6 @@ class DataStoreAppPreferencesStore(
         dataStore.edit { values -> values[Keys.CALORIE_ESTIMATE_BIAS] = bias.name }
     }
 
-    override suspend fun setGoalsCardStyle(style: GoalsCardStyle) {
-        dataStore.edit { values -> values[Keys.GOALS_CARD_STYLE] = style.name }
-    }
-
     override suspend fun setAiRequestTimeoutDisabled(disabled: Boolean) {
         dataStore.edit { values -> values[Keys.AI_REQUEST_TIMEOUT_DISABLED] = disabled }
     }
@@ -246,9 +241,6 @@ class DataStoreAppPreferencesStore(
                     enumValues<CalorieEstimateBias>().firstOrNull { it.name == encoded }
                 }
                 ?: defaults.calorieEstimateBias,
-            goalsCardStyle = values[Keys.GOALS_CARD_STYLE]
-                ?.let { encoded -> enumValues<GoalsCardStyle>().firstOrNull { it.name == encoded } }
-                ?: defaults.goalsCardStyle,
             aiRequestTimeoutDisabled = values[Keys.AI_REQUEST_TIMEOUT_DISABLED]
                 ?: defaults.aiRequestTimeoutDisabled,
             exaFullPageText = values[Keys.EXA_FULL_PAGE_TEXT] ?: defaults.exaFullPageText,
@@ -295,7 +287,6 @@ class DataStoreAppPreferencesStore(
         val AI_DEBUG_ENABLED = booleanPreferencesKey("developer.ai_debug")
         val ADJUST_TARGET_FROM_ACTIVITY = booleanPreferencesKey("nutrition.adjust_from_activity")
         val CALORIE_ESTIMATE_BIAS = stringPreferencesKey("nutrition.calorie_estimate_bias")
-        val GOALS_CARD_STYLE = stringPreferencesKey("appearance.goals_card_style")
         val AI_REQUEST_TIMEOUT_DISABLED = booleanPreferencesKey("ai.request_timeout_disabled")
         val EXA_FULL_PAGE_TEXT = booleanPreferencesKey("ai.exa_full_page_text")
         val OPENROUTER_PREFERRED_PROVIDER = stringPreferencesKey("ai.openrouter_preferred_provider")

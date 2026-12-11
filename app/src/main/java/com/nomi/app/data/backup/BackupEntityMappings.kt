@@ -44,7 +44,6 @@ internal fun AppPreferences.toBackup(): BackupPreferencesV1 = BackupPreferencesV
         sodiumEnabled = micronutrients.sodium.enabled,
     ),
     calorieEstimateBias = calorieEstimateBias,
-    goalsCardStyle = goalsCardStyle,
     smartFallbackProvider = smartFallbackProvider.toBackup(),
     aiRequestTimeoutDisabled = aiRequestTimeoutDisabled,
     exaFullPageText = exaFullPageText,

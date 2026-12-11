@@ -3,7 +3,6 @@ package com.nomi.app.data.backup
 import com.nomi.app.data.preferences.AdaptiveTdeePreferences
 import com.nomi.app.data.preferences.AiUsagePreferences
 import com.nomi.app.data.preferences.CalorieEstimateBias
-import com.nomi.app.data.preferences.GoalsCardStyle
 import com.nomi.app.data.preferences.HeightUnitPreference
 import com.nomi.app.data.preferences.ReminderPreferences
 import com.nomi.app.data.preferences.ThemePreference
@@ -48,6 +47,10 @@ data class BackupPayloadV1(
     val aiUsageEvents: List<BackupAiUsageEventV1> = emptyList(),
 )
 
+/** Kept for strict V1 decoding. Imports ignore this field and new exports use BARS. */
+@Serializable
+enum class BackupGoalsCardStyleV1 { BARS, RINGS }
+
 /** Safe settings only: provider credentials and arbitrary advanced JSON are excluded by design. */
 @Serializable
 data class BackupPreferencesV1(
@@ -68,14 +71,10 @@ data class BackupPreferencesV1(
     val reminders: ReminderPreferences,
     val onboardingCompleted: Boolean,
     val adjustTargetFromActivity: Boolean,
-    /**
-     * These four were written to the database but never carried in a backup, so restoring silently
-     * reset a user's tuned micronutrient targets, calorie bias and goals-card style to defaults.
-     * Every one is defaulted, which is what keeps a backup written by an older build readable.
-     */
+    // Defaults keep older backups readable.
     val micronutrients: BackupMicronutrientsV1 = BackupMicronutrientsV1(),
     val calorieEstimateBias: CalorieEstimateBias = CalorieEstimateBias.NONE,
-    val goalsCardStyle: GoalsCardStyle = GoalsCardStyle.BARS,
+    val goalsCardStyle: BackupGoalsCardStyleV1 = BackupGoalsCardStyleV1.BARS,
     val smartFallbackProvider: BackupProviderSelectionV1 = BackupProviderSelectionV1(
         providerId = "openrouter",
         model = "",

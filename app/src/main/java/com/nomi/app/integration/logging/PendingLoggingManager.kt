@@ -42,10 +42,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 object PendingLoggingStatus {
@@ -73,20 +69,21 @@ class PendingLoggingManager(
     // Room/DataStore on the main thread.
     private val repository get() = container.repository
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val drainMutex = Mutex()
-    private val workerSemaphore = Semaphore(MAX_CONCURRENT_JOBS)
     private val installed = AtomicBoolean(false)
-    private val activeJobs = ConcurrentHashMap<Long, Job>()
+    private val workers = PendingMealWorkers(scope, MAX_CONCURRENT_JOBS, ::pendingOnline, ::runWorker)
     private val cancelledIds = ConcurrentHashMap.newKeySet<Long>()
 
     private val _isOnline = MutableStateFlow(true)
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
-    private val _activeProcessingCount = MutableStateFlow(0)
-    val activeProcessingCount: StateFlow<Int> = _activeProcessingCount.asStateFlow()
+    val activeProcessingCount: StateFlow<Int> = workers.activeCount
 
     private val _recentlySavedInputs = MutableStateFlow<Map<String, String>>(emptyMap())
     val recentlySavedInputs: StateFlow<Map<String, String>> = _recentlySavedInputs.asStateFlow()
+
+    // Progress is ephemeral. Never persist retrieved URLs in the pending queue.
+    private val _pendingSources = MutableStateFlow<Map<Long, List<String>>>(emptyMap())
+    val pendingSources = _pendingSources.asStateFlow()
 
     fun install() {
         if (!installed.compareAndSet(false, true)) return
@@ -172,7 +169,7 @@ class PendingLoggingManager(
 
     fun cancel(id: Long) {
         cancelledIds.add(id)
-        activeJobs.remove(id)?.cancel()
+        workers.cancel(id)
         scope.launch {
             repository.deletePendingFoodLog(id)
         }
@@ -190,80 +187,30 @@ class PendingLoggingManager(
     }
 
     internal suspend fun drainQueue() {
-        drainMutex.withLock {
-            while (true) {
-                if (!refreshOnlineState()) {
-                    // Demote any PROCESSING rows to QUEUED_OFFLINE while offline.
-                    val inFlight = repository.pendingFoodLogsByStatuses(listOf(PendingLoggingStatus.PROCESSING))
-                    for (item in inFlight) {
-                        repository.updatePendingFoodLogState(
-                            id = item.id,
-                            status = PendingLoggingStatus.QUEUED_OFFLINE,
-                            stageLabel = null,
-                            errorMessage = null,
-                            attemptCount = item.attemptCount,
-                        )
-                    }
-                    val remaining = repository.pendingFoodLogsByStatuses(
-                        listOf(PendingLoggingStatus.QUEUED_OFFLINE),
-                    )
-                    if (remaining.isNotEmpty()) {
-                        PendingQueueJobService.scheduleWhenConnected(appContext)
-                    }
-                    break
-                }
-                val candidates = repository.pendingFoodLogsByStatuses(
-                    listOf(PendingLoggingStatus.PROCESSING, PendingLoggingStatus.QUEUED_OFFLINE),
-                ).filter { it.id !in cancelledIds && !activeJobs.containsKey(it.id) }
+        workers.drain()
+        if (!refreshOnlineState()) {
+            recoverInterruptedEntries()
+        } else if (repository.pendingFoodLogsByStatuses(listOf(PendingLoggingStatus.QUEUED_OFFLINE)).isEmpty()) {
+            PendingQueueJobService.cancel(appContext)
+        }
+    }
 
-                if (candidates.isEmpty()) {
-                    val running = activeJobs.values.toList()
-                    if (running.isEmpty()) {
-                        PendingQueueJobService.cancel(appContext)
-                        break
-                    }
-                    // Wait for at least one active worker to finish before re-checking for retries/new rows.
-                    running.first().join()
-                    continue
-                }
+    private suspend fun pendingOnline(): List<PendingFoodLogEntity> {
+        if (!refreshOnlineState()) return emptyList()
+        return repository.pendingFoodLogsByStatuses(
+            listOf(PendingLoggingStatus.PROCESSING, PendingLoggingStatus.QUEUED_OFFLINE),
+        ).filterNot { it.id in cancelledIds }
+    }
 
-                // Launch up to MAX_CONCURRENT_JOBS meals in parallel so one retrying or slow lookup
-                // never head-of-line blocks newer meals.
-                val launched = mutableListOf<Job>()
-                for (entry in candidates.take(MAX_CONCURRENT_JOBS)) {
-                    if (entry.id in cancelledIds) continue
-                    val job = scope.launch {
-                        workerSemaphore.withPermit {
-                            if (entry.id in cancelledIds) return@withPermit
-                            if (entry.attemptCount > 0) {
-                                delay(retryBackoffMillis(entry.attemptCount))
-                                if (entry.id in cancelledIds || !refreshOnlineState()) {
-                                    if (!refreshOnlineState()) {
-                                        PendingQueueJobService.scheduleWhenConnected(appContext)
-                                    }
-                                    return@withPermit
-                                }
-                            }
-                            if (entry.id in cancelledIds || repository.pendingFoodLogById(entry.id) == null) {
-                                return@withPermit
-                            }
-                            _activeProcessingCount.value = activeJobs.size.coerceAtLeast(1)
-                            BackgroundFoodLoggingService.updateProgress(appContext, entry.inputText)
-                            processSingle(entry)
-                        }
-                    }
-                    if (activeJobs.putIfAbsent(entry.id, job) == null) {
-                        launched += job
-                        job.invokeOnCompletion {
-                            activeJobs.remove(entry.id)
-                            _activeProcessingCount.value = activeJobs.size
-                        }
-                    } else {
-                        job.cancel()
-                    }
-                }
-                launched.forEach { it.join() }
-            }
+    private suspend fun runWorker(entry: PendingFoodLogEntity) {
+        if (entry.id in cancelledIds) return
+        if (entry.attemptCount > 0) delay(retryBackoffMillis(entry.attemptCount))
+        if (entry.id in cancelledIds || !refreshOnlineState() || repository.pendingFoodLogById(entry.id) == null) return
+        BackgroundFoodLoggingService.updateProgress(appContext, entry.inputText)
+        try {
+            processSingle(entry)
+        } finally {
+            _pendingSources.update { it - entry.id }
         }
     }
 
@@ -281,14 +228,12 @@ class PendingLoggingManager(
         val method = AddFoodMethod.entries.firstOrNull { it.name == entry.inputMethod } ?: AddFoodMethod.TYPE
         val language = NomiLanguage.fromTag(repository.preferences.first().languageTag)
             ?: NomiLanguage.matching(Locale.getDefault())
-        val beforeLogIds = runCatching {
-            repository.dayLogs(date.toString()).first().mapTo(HashSet()) { it.id }
-        }.getOrDefault(emptySet())
-
+        val groupId = java.util.UUID.randomUUID().toString()
         val result = try {
             withTimeoutOrNull(ENTRY_TIMEOUT_MILLIS) {
                 runHeadlessCoordinator(
                     entryId = entry.id,
+                    groupId = groupId,
                     text = entry.inputText,
                     method = method,
                     date = date,
@@ -319,7 +264,7 @@ class PendingLoggingManager(
                 repository.deletePendingFoodLog(entry.id)
                 val addedKcal = runCatching {
                     repository.dayLogs(date.toString()).first()
-                        .filter { it.id !in beforeLogIds }
+                        .filter { it.entryGroupId == groupId }
                         .sumOf { it.nutritionSnapshot.caloriesKcal }
                         .coerceAtLeast(0.0)
                         .toInt()
@@ -369,6 +314,7 @@ class PendingLoggingManager(
 
     private suspend fun runHeadlessCoordinator(
         entryId: Long,
+        groupId: String,
         text: String,
         method: AddFoodMethod,
         date: LocalDate,
@@ -376,7 +322,6 @@ class PendingLoggingManager(
         language: NomiLanguage,
     ): Outcome = coroutineScope {
         val workerScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]))
-        val groupId = java.util.UUID.randomUUID().toString()
         var savedSuccessfully = false
         try {
             val preferences = MutableStateFlow(repository.preferences.first())
@@ -399,6 +344,7 @@ class PendingLoggingManager(
                 findBarcodeProduct = container.openFoodFacts::findByBarcode,
                 emitEvent = { event -> if (event == AppEvent.FoodSaved) saved.complete(Unit) },
                 externalGroupId = groupId,
+                recentFoodAnalysisCache = container.recentFoodAnalysisCache,
                 usage = container.usageRecorder,
             )
             // Stream live AI processing stage into Room so Today UI reflects progress seamlessly.
@@ -409,7 +355,12 @@ class PendingLoggingManager(
                 coordinator.loggingState.collect { uiState ->
                     when (uiState) {
                         is FoodLoggingUiState.Processing -> {
-                            repository.updatePendingFoodLogStage(entryId, uiState.stage.name)
+                            if (uiState.sourceUrls.isNotEmpty()) {
+                                _pendingSources.update { it + (entryId to uiState.sourceUrls) }
+                            }
+                            if (uiState.stage.name != "UNDERSTANDING_MEAL") {
+                                repository.updatePendingFoodLogStage(entryId, uiState.stage.name)
+                            }
                         }
                         is FoodLoggingUiState.Preview -> {
                             if (!previewConfirmed) {

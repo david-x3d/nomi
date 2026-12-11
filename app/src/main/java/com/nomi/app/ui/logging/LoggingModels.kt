@@ -81,6 +81,13 @@ data class ManualFoodDraft(
     val fat: String = "",
     val mealCategory: MealCategory = MealCategory.SNACKS,
 ) {
+    internal val isEmptyForm: Boolean
+        get() = this == ManualFoodDraft(amount = INITIAL_AMOUNT, mealCategory = mealCategory)
+
+    companion object {
+        const val INITIAL_AMOUNT = "100"
+    }
+
     val isValid: Boolean
         get() = name.isNotBlank() && unit.isNotBlank() &&
             DecimalInput.parseOrNull(amount)?.let { it > 0 } == true &&

@@ -16,13 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import com.nomi.app.ui.components.NomiTonalBackButton
+import com.nomi.app.ui.today.formatted
+import com.nomi.app.ui.localization.nomiLocale
+import com.nomi.app.ui.localization.nomiFormat
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Key
@@ -37,11 +39,10 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -56,14 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ai.model.AiProviderKind
-import com.nomi.app.data.preferences.GoalsCardStyle
 import com.nomi.app.integration.health.HealthConnectPermissionStatus
 import com.nomi.app.ui.components.NomiDialog
 import com.nomi.app.ui.components.NomiSelectionRow
@@ -88,7 +87,6 @@ fun SettingsScreen(
     onAi: () -> Unit,
     onHealthConnect: () -> Unit,
     onReminderChanged: (Int, Boolean) -> Unit,
-    onGoalsCardStyleChanged: (GoalsCardStyle) -> Unit,
     onReminderTimeChanged: (index: Int, hour: Int, minute: Int) -> Unit,
     onExport: () -> Unit,
     onExportDiary: () -> Unit,
@@ -98,24 +96,16 @@ fun SettingsScreen(
 ) {
     var picker by remember { mutableStateOf<SettingPicker?>(null) }
     var editingReminder by remember { mutableStateOf<Int?>(null) }
-    // The title collapses into the bar as the list scrolls, the same way it does on Progress
-    // and History, so the three top-level screens behave alike.
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val pageContainerColor = settingsPageColor()
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            TopAppBar(
                 title = { Text(nomiString("Settings"), modifier = Modifier.semantics { heading() }) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        FilledTonalIconButton(onClick = onBack, modifier = Modifier.padding(start = 8.dp)) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, nomiString("Back"))
-                        }
-                    }
-                },
+                navigationIcon = { if (onBack != null) NomiTonalBackButton(onClick = onBack) },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = pageContainerColor,
@@ -129,20 +119,8 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize().background(pageContainerColor),
             contentPadding = innerPadding,
         ) {
-            // The one thing that stops Nomi working is said first, not found in a section.
-            if (state.aiSetupNeeded) {
-                item(key = "ai-setup") {
-                    SettingsLink(
-                        icon = { Icon(Icons.Default.Key, contentDescription = null) },
-                        title = nomiString("Add your AI key"),
-                        supporting = nomiString("Nomi can't look up food until a key is saved."),
-                        onClick = onAi,
-                        iconColor = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
             item(key = "profile") {
-                SectionTitle(nomiString("You"))
+                Spacer(Modifier.height(8.dp))
                 SettingsProfileCard(onProfile)
             }
             settingsGroup(key = "nutrition", rows = listOf(
@@ -150,11 +128,8 @@ fun SettingsScreen(
                 SettingsLink(
                     icon = { Icon(Icons.Default.RestaurantMenu, contentDescription = null) },
                     title = nomiString("Nutrition plan"),
-                    supporting = if (state.nutritionTargets.isCustom) {
-                        nomiString("Custom targets")
-                    } else {
-                        nomiString("Recommended targets")
-                    },
+                    supporting = nomiFormat("{0} kcal", state.nutritionTargets.calories.formatted(nomiLocale())) +
+                        " · " + if (state.nutritionTargets.isCustom) nomiString("Custom targets") else nomiString("Recommended targets"),
                     onClick = onNutrition,
                     iconColor = MaterialTheme.colorScheme.tertiary,
                 )
@@ -175,21 +150,23 @@ fun SettingsScreen(
                 )
                 },
             ))
-            settingsGroup(title = { nomiString("AI") }, key = "ai", rows = listOf(
+            // Keep the row in place while key status loads. Inserting a new first item
+            // would leave it above the visible list when LazyColumn preserves its anchor.
+            settingsGroup(key = "ai", rows = listOf(
                 {
-                SettingsLink(
-                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
-                    title = nomiString("AI provider"),
-                    supporting = nomiString("Choose the AI that researches and logs your food."),
-                    status = state.aiSummary().takeIf(String::isNotBlank),
-                    supportingColor = if (state.aiSetupNeeded) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        Color.Unspecified
-                    },
-                    onClick = onAi,
-                    iconColor = MaterialTheme.colorScheme.secondary,
-                )
+                    SettingsLink(
+                        icon = {
+                            Icon(if (state.aiSetupNeeded) Icons.Default.Key else Icons.Default.AutoAwesome, null)
+                        },
+                        title = nomiString("AI provider"),
+                        supporting = if (state.aiSetupNeeded) {
+                            nomiString("Nomi can't look up food until a key is saved.")
+                        } else {
+                            state.aiSummary().ifBlank { nomiString("Choose the AI that researches and logs your food.") }
+                        },
+                        onClick = onAi,
+                        iconColor = if (state.aiSetupNeeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                    )
                 },
             ))
             settingsGroup(title = { nomiString("Appearance & units") }, key = "appearance", rows = listOf(
@@ -229,15 +206,6 @@ fun SettingsScreen(
                     title = nomiString("Units"),
                     supporting = state.unitSystem.localizedDisplayName(),
                     onClick = { picker = SettingPicker.Units },
-                    iconColor = MaterialTheme.colorScheme.primary,
-                )
-                },
-                {
-                SettingsLink(
-                    icon = { Icon(Icons.Default.DonutLarge, contentDescription = null) },
-                    title = nomiString("Goals view"),
-                    supporting = state.goalsCardStyle.localizedDisplayName(),
-                    onClick = { picker = SettingPicker.GoalsStyle },
                     iconColor = MaterialTheme.colorScheme.primary,
                 )
                 },
@@ -366,15 +334,6 @@ fun SettingsScreen(
             onDismiss = { picker = null },
         )
 
-        SettingPicker.GoalsStyle -> ChoiceSheet(
-            title = nomiString("Goals view"),
-            icon = Icons.Default.DonutLarge,
-            choices = GoalsCardStyle.entries.map { it.localizedDisplayName() },
-            selectedIndex = GoalsCardStyle.entries.indexOf(state.goalsCardStyle),
-            onSelect = { onGoalsCardStyleChanged(GoalsCardStyle.entries[it]); picker = null },
-            onDismiss = { picker = null },
-        )
-
         // Each language is listed in its own name and never translated, which is how someone
         // finds their language in a list they cannot otherwise read.
         SettingPicker.Language -> ChoiceSheet(
@@ -396,9 +355,9 @@ private fun SettingsProfileCard(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
+        shape = MaterialTheme.shapes.large,
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
@@ -407,8 +366,8 @@ private fun SettingsProfileCard(onClick: () -> Unit) {
         ) {
             Surface(
                 shape = MaterialTheme.shapes.large,
-                color = colors.primary,
-                contentColor = colors.onPrimary,
+                color = colors.secondary,
+                contentColor = colors.onSecondary,
             ) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Person, contentDescription = null)
@@ -421,7 +380,7 @@ private fun SettingsProfileCard(onClick: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }
@@ -498,7 +457,6 @@ private fun ChoiceSheet(
 private sealed interface SettingPicker {
     data object Theme : SettingPicker
     data object Units : SettingPicker
-    data object GoalsStyle : SettingPicker
     data object Language : SettingPicker
 }
 
@@ -515,15 +473,9 @@ private fun UnitSystem.localizedDisplayName(): String = when (this) {
     UnitSystem.IMPERIAL -> nomiString("Imperial")
 }
 
-@Composable
-private fun GoalsCardStyle.localizedDisplayName(): String = when (this) {
-    GoalsCardStyle.BARS -> nomiString("Calories and bars")
-    GoalsCardStyle.RINGS -> nomiString("One card with rings")
-}
-
 /** The AI row's second line: which provider, and whether it has what it needs. */
 @Composable
-private fun SettingsUiState.aiSummary(): String {
+internal fun SettingsUiState.aiSummary(): String {
     // Not loaded yet, which is not the same as not set up.
     if (aiProviders.isEmpty()) return ""
     val status = if (aiSetupNeeded) nomiString("API key missing") else nomiString("Ready")

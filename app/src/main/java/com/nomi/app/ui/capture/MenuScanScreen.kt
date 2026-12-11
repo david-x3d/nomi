@@ -28,12 +28,12 @@ import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -57,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ai.model.MenuDish
 import com.nomi.app.ui.components.NomiInlineError
-import com.nomi.app.ui.components.NomiTextField
+import com.nomi.app.ui.components.JournalSearch
 import com.nomi.app.ui.components.nomiCardShape
 import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.localization.nomiString
@@ -188,12 +188,6 @@ fun MenuScanScreen(
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center,
                         )
-                        Text(
-                            nomiString("Gemini is extracting names, descriptions, numbers and prices."),
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
                     }
                 }
                 return@Column
@@ -208,17 +202,16 @@ fun MenuScanScreen(
                         CaptureGuide(
                             title = state.restaurantName?.takeIf(String::isNotBlank) ?: defaultCategory,
                             message = nomiFormat(
-                                "{0} of {1} dishes \u00b7 {2} page(s)",
+                                "Dishes {0}/{1} · Pages {2}",
                                 filtered.size,
                                 state.items.size,
                                 state.pageCount,
                             ),
                             icon = Icons.Default.RestaurantMenu,
                         )
-                        NomiTextField(
-                            value = state.query,
-                            onValueChange = onQueryChanged,
-                            leadingIcon = Icons.Default.Search,
+                        JournalSearch(
+                            query = state.query,
+                            onChange = onQueryChanged,
                             label = nomiString("Search dishes, ingredients or numbers"),
                         )
                         if (state.items.isNotEmpty()) {
@@ -251,7 +244,9 @@ fun MenuScanScreen(
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                             )
-                            Button(onClick = { showPageCamera = true }) {
+                            if (state.query.isNotBlank()) {
+                                FilledTonalButton(onClick = { onQueryChanged("") }) { Text(nomiString("Clear")) }
+                            } else Button(onClick = { showPageCamera = true }) {
                                 Icon(Icons.Default.AddAPhoto, contentDescription = null)
                                 Spacer(Modifier.size(8.dp))
                                 Text(nomiString("Add a clearer page"))
@@ -327,7 +322,7 @@ private fun MenuDishCard(dish: MenuDish, selected: Boolean, onClick: () -> Unit)
                 }
             },
             trailingContent = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     dish.price?.takeIf(String::isNotBlank)?.let { price ->
                         Text(price, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     }

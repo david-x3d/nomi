@@ -3,18 +3,14 @@ package com.nomi.app.ui.today
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,11 +28,13 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,13 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -84,11 +77,9 @@ import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.logging.FoodLoggingUiState
 import com.nomi.app.ui.theme.nomiFadeMotionSpec
 import com.nomi.app.ui.theme.nomiLayoutMotionSpec
-import com.nomi.app.ui.theme.animationsAreDisabled
 import com.nomi.app.ui.theme.nomiPageMotionSpec
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /*
  * What the writing surface at the bottom of the Today page shows while an entry is on its way:
@@ -261,7 +252,7 @@ internal fun InlineComposerCanvas(
     onTextChanged: (String) -> Unit,
     onAnalyze: () -> Unit,
     initialCaret: Int? = null,
-    onEmptied: (() -> Unit)? = null,
+    allowDraftSubmit: Boolean = false,
     modifier: Modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -276,12 +267,20 @@ internal fun InlineComposerCanvas(
     // Text can also change from outside - a draft reopened for correction, a cleared page -
     // and then the field follows it with the caret at the end.
     val value = if (typed.text == text) typed else TextFieldValue(text, TextRange(text.length))
+    var submitted by remember { mutableStateOf(false) }
+    // The timer and the send button share a single submission, even on the same frame.
+    fun submit() {
+        if (submitted || (!userHasTyped && !allowDraftSubmit) || value.text.isBlank()) return
+        submitted = true
+        userHasTyped = false
+        onAnalyze()
+    }
     // A pause means the sentence is finished. The flag matters for reopened rows: merely
     // placing the caret must never research the unchanged entry after 1.5 seconds.
     LaunchedEffect(value.text, userHasTyped) {
         if (userHasTyped && value.text.isNotBlank()) {
             delay(AUTO_ANALYZE_DELAY_MILLIS)
-            onAnalyze()
+            submit()
         }
     }
     Row(
@@ -291,15 +290,13 @@ internal fun InlineComposerCanvas(
     ) {
         BasicTextField(
             value = value,
+            maxLines = if (allowDraftSubmit) 5 else Int.MAX_VALUE,
             onValueChange = { updated ->
                 typed = updated
                 if (updated.text != text) {
+                    submitted = false
                     userHasTyped = true
-                    if (updated.text.isBlank() && text.isNotBlank() && onEmptied != null) {
-                        onEmptied()
-                    } else {
-                        onTextChanged(updated.text)
-                    }
+                    onTextChanged(updated.text)
                 }
             },
             modifier = Modifier
@@ -324,10 +321,10 @@ internal fun InlineComposerCanvas(
                 innerTextField()
             },
         )
-        // This is the same right-hand position where the finished row will show its calories.
-        // The dots leave with the composer when the quiet-period search starts.
-        AnimatedVisibility(visible = userHasTyped && text.isNotBlank()) {
-            TypingDots()
+        AnimatedVisibility(visible = (allowDraftSubmit || userHasTyped) && text.isNotBlank()) {
+            FilledIconButton(onClick = ::submit) {
+                Icon(Icons.Default.ArrowUpward, contentDescription = nomiString("Analyze meal"))
+            }
         }
     }
 }
@@ -713,44 +710,6 @@ private fun ManualDraftNote(
                     Text(nomiString("Add"))
                 }
             }
-        }
-    }
-}
-
-/** Three quiet rising dots replace the calorie total while a sentence is being written. */
-@Composable
-private fun TypingDots() {
-    val dots = remember { List(3) { Animatable(0f) } }
-    // An endless loop is the one animation that cannot be justified as motion the user asked for,
-    // so it stops entirely when the system animation scale is zero. The dots then simply rest at
-    // their resting value, which still communicates "waiting" without moving.
-    val animate = !animationsAreDisabled()
-    LaunchedEffect(animate) {
-        if (!animate) return@LaunchedEffect
-        dots.forEachIndexed { index, dot ->
-            launch {
-                delay(index * 120L)
-                while (true) {
-                    dot.animateTo(-5f, animationSpec = tween(260))
-                    dot.animateTo(0f, animationSpec = tween(260))
-                    delay(220L)
-                }
-            }
-        }
-    }
-    Row(
-        modifier = Modifier.semantics { contentDescription = "Nomi is waiting for you to finish typing" },
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        dots.forEach { dot ->
-            Box(
-                modifier = Modifier
-                    .graphicsLayer { translationY = dot.value }
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-            )
         }
     }
 }

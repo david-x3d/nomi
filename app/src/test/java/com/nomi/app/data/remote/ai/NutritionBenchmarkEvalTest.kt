@@ -235,7 +235,10 @@ class NutritionBenchmarkEvalTest {
                     )
                     val parsingProvider = OpenAiCompatibleProviders(
                         client = openAiClient,
-                        parsingConfig = config,
+                        parsingConfig = config.copy(kind = when (kind) {
+                            AiProviderKind.EXA_OPEN_ROUTER -> AiProviderKind.OPEN_ROUTER
+                            else -> AiProviderKind.OPEN_AI
+                        }),
                         parsingCredential = { credential },
                         nutritionConfig = config,
                         nutritionCredential = { credential },
@@ -249,7 +252,10 @@ class NutritionBenchmarkEvalTest {
                         ?: parsingProvider.parseFood(input)
                     ExaGeminiNutritionProvider(
                         exaSearch = exaClient,
-                        geminiExtractor = OpenAiNutritionExtractor(openAiClient),
+                        geminiExtractor = when (kind) {
+                            AiProviderKind.EXA_OPEN_ROUTER -> OpenRouterNutritionExtractor(openAiClient)
+                            else -> OpenAiNutritionExtractor(openAiClient)
+                        },
                         exaCredential = { AiRuntimeCredential.from(exaKey) },
                         geminiConfig = config,
                         geminiCredential = { credential },

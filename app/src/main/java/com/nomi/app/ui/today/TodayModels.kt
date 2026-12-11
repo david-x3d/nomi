@@ -1,7 +1,6 @@
 package com.nomi.app.ui.today
 
 import androidx.compose.runtime.Immutable
-import com.nomi.app.data.preferences.GoalsCardStyle
 import com.nomi.app.domain.Micronutrient
 import com.nomi.app.domain.PortionChangeValidator
 import java.time.LocalDate
@@ -238,7 +237,6 @@ data class TodayUiState(
     val micronutrients: List<MicronutrientProgress> = emptyList(),
     val entries: List<TodayFoodEntry> = emptyList(),
     val isLoading: Boolean = false,
-    val goalsCardStyle: GoalsCardStyle = GoalsCardStyle.BARS,
     /**
      * Total active calories Health Connect reported for today, kept separate from steps.
      *

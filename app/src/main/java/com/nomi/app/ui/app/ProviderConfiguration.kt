@@ -139,19 +139,6 @@ internal val ProviderSelection.usesExaSearch: Boolean
         providerId.equals("exa-openrouter", ignoreCase = true) ||
         providerId.equals("exa-openai", ignoreCase = true)
 
-/** The provider's public site, shown as the first "source" while its research is starting. */
-internal fun ProviderSelection.website(): String? = when (providerId.toProviderKind()) {
-    AiProviderKind.PERPLEXITY -> "https://www.perplexity.ai"
-    AiProviderKind.OPEN_ROUTER -> "https://openrouter.ai"
-    AiProviderKind.OPEN_AI -> "https://openai.com"
-    AiProviderKind.EXA_GEMINI,
-    AiProviderKind.EXA_OPEN_ROUTER,
-    AiProviderKind.EXA_OPEN_AI,
-    -> "https://exa.ai"
-    AiProviderKind.GEMINI -> "https://ai.google.dev"
-    AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE -> endpoint
-}
-
 internal fun ProviderPipeline.requiresWebResearch(): Boolean =
     this == ProviderPipeline.FOOD_RESEARCH || this == ProviderPipeline.SMART_FALLBACK
 

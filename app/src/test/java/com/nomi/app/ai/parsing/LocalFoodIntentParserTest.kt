@@ -6,6 +6,38 @@ import org.junit.Test
 
 class LocalFoodIntentParserTest {
     @Test
+    fun `food followed by a measure skips the model and preserves the exact input`() {
+        val text = "Milch 1,5% 250ml"
+        val parsed = requireNotNull(LocalFoodIntentParser.parseOrNull(text))
+        assertEquals(text, parsed.originalText)
+        assertEquals("Milch 1,5%", parsed.items.single().name)
+        val resolved = com.nomi.app.ai.validation.UserQuantityResolver.reconcileIntent(parsed, "DE")
+        assertEquals(250.0, resolved.items.single().resolvedVolumeMl!!, 0.0)
+        assertEquals("Skyr", LocalFoodIntentParser.parseOrNull("Skyr 125 g")!!.items.single().name)
+        assertNull(LocalFoodIntentParser.parseOrNull("Skyr 125 g und Milch 200 ml"))
+        assertNull(LocalFoodIntentParser.parseOrNull("half of 200 g"))
+    }
+
+    @Test
+    fun `multiword food followed by a measure avoids interpretation without swallowing another food`() {
+        for ((text, name, grams) in listOf(
+            Triple("Greek yogurt 125g", "Greek yogurt", 125.0),
+            Triple("Magerquark natur 0,25 kg", "Magerquark natur", 250.0),
+            Triple("Chicken breast 4 oz", "Chicken breast", 113.398),
+        )) {
+            val parsed = requireNotNull(LocalFoodIntentParser.parseOrNull(text))
+            val item = com.nomi.app.ai.validation.UserQuantityResolver.reconcileIntent(parsed, "DE").items.single()
+            assertEquals(name, item.name)
+            assertEquals(grams, item.gramsEquivalent!!, 0.001)
+            assertEquals(text, parsed.originalText)
+        }
+        for (text in listOf("Reis mit Huhn 200 g", "Yogurt per 100g", "half of milk 100 ml",
+            "rice and beans 200g", "two chicken breasts 200g", "Reis\nMilch 100g", "my usual lunch 250g")) {
+            assertNull(text, LocalFoodIntentParser.parseOrNull(text))
+        }
+    }
+
+    @Test
     fun `plain single food uses local intent`() {
         val intent = requireNotNull(LocalFoodIntentParser.parseOrNull("  apple  "))
 

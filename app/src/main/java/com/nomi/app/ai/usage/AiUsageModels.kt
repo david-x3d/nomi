@@ -123,7 +123,8 @@ data class AiUsageSummary(
  * Rates are per 1,000,000 tokens (USD) based on published standard tiers.
  */
 object AiCostEstimator {
-    const val EXA_SEARCH_DEFAULT_USD = 0.005
+    // Auto search includes up to ten results. Prefer the actual cost returned by Exa.
+    const val EXA_SEARCH_DEFAULT_USD = 0.007
 
     private data class ModelRate(
         val inputPerMillionUsd: Double,

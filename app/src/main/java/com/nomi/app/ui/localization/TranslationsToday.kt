@@ -2,6 +2,14 @@ package com.nomi.app.ui.localization
 
 /** The Today page, its capture entry points, the goals card and the logged-amount editor. */
 internal val todayTranslations: Map<String, NomiTranslation> = mapOf(
+    "{0} kcal left" to NomiTranslation(
+        de = "{0} kcal übrig", es = "Quedan {0} kcal", fr = "{0} kcal restantes", it = "{0} kcal rimaste",
+        nl = "{0} kcal over", pt = "Restam {0} kcal", sq = "{0} kcal të mbetura", sv = "{0} kcal kvar", tr = "{0} kcal kaldı",
+    ),
+    "{0} kcal over" to NomiTranslation(
+        de = "{0} kcal darüber", es = "{0} kcal de más", fr = "{0} kcal en trop", it = "{0} kcal in più",
+        nl = "{0} kcal te veel", pt = "{0} kcal a mais", sq = "{0} kcal mbi synimin", sv = "{0} kcal över", tr = "{0} kcal fazla",
+    ),
     // The header date. Each language keeps its own field order rather than translating words.
     "EEEE, MMMM d" to NomiTranslation(
         de = "EEEE, d. MMMM", es = "EEEE, d 'de' MMMM", fr = "EEEE d MMMM", it = "EEEE d MMMM",

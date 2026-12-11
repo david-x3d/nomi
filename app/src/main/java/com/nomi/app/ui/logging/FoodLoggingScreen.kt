@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import com.nomi.app.ui.components.JournalChoices
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -15,7 +17,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
@@ -32,12 +33,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,7 +61,6 @@ import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.localization.nomiLocale
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.settings.SettingsSubpageScaffold
-import com.nomi.app.ui.components.NomiCard
 import com.nomi.app.ui.today.MealCategory
 import kotlin.math.roundToInt
 import com.nomi.app.ui.localization.nomiMessage
@@ -90,8 +85,20 @@ fun FoodLoggingScreen(
     modifier: Modifier = Modifier,
 ) {
     SettingsSubpageScaffold(
-        title = nomiString("Add food"),
+        title = if (state is FoodLoggingUiState.Manual) nomiString("Manual entry") else nomiString("Add food"),
         onBack = onBack,
+        bottomBar = {
+            if (state is FoodLoggingUiState.Manual) {
+                Button(
+                    onClick = onConfirm,
+                    enabled = state.draft.isValid,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 10.dp).heightIn(min = 52.dp),
+                ) {
+                    Text(nomiString("Add food"))
+                }
+            }
+        },
         modifier = modifier.imePadding(),
     ) { innerPadding ->
         when (state) {
@@ -139,7 +146,6 @@ fun FoodLoggingScreen(
             is FoodLoggingUiState.Manual -> ManualFoodContent(
                 draft = state.draft,
                 onDraftChanged = onManualDraftChanged,
-                onConfirm = onConfirm,
                 modifier = Modifier.padding(innerPadding),
             )
         }
@@ -477,20 +483,13 @@ private fun ErrorContent(
 private fun ManualFoodContent(
     draft: ManualFoodDraft,
     onDraftChanged: (ManualFoodDraft) -> Unit,
-    onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Text(
-                nomiString("Enter food manually"),
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.padding(top = 12.dp),
-            )
-        }
+        item { Spacer(Modifier.height(2.dp)) }
         item { ManualTextField(nomiString("Name"), draft.name, { onDraftChanged(draft.copy(name = it)) }) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -510,28 +509,12 @@ private fun ManualFoodContent(
             }
         }
         item {
-            NomiCard(
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(14.dp),
-                spacing = 8.dp,
-            ) {
-                Text(nomiString("Nutrition details"), style = MaterialTheme.typography.titleMedium)
-                ManualTextField(nomiString("Calories"), draft.calories, { onDraftChanged(draft.copy(calories = it)) }, numeric = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ManualTextField(nomiString("Protein (g)"), draft.protein, { onDraftChanged(draft.copy(protein = it)) }, Modifier.weight(1f), numeric = true)
-                    ManualTextField(nomiString("Fat (g)"), draft.fat, { onDraftChanged(draft.copy(fat = it)) }, Modifier.weight(1f), numeric = true)
-                }
-                ManualTextField(nomiString("Carbohydrates (g)"), draft.carbohydrates, { onDraftChanged(draft.copy(carbohydrates = it)) }, numeric = true)
-            }
+            Text(nomiString("Nutrition details"), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleLarge)
         }
-        item {
-            Button(
-                onClick = onConfirm,
-                enabled = draft.isValid,
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-            ) {
-                Text(nomiString("Add food"))
-            }
-        }
+        item { ManualTextField(nomiString("Calories"), draft.calories, { onDraftChanged(draft.copy(calories = it)) }, numeric = true, unit = "kcal") }
+        item { ManualTextField(nomiString("Protein"), draft.protein, { onDraftChanged(draft.copy(protein = it)) }, numeric = true, unit = "g") }
+        item { ManualTextField(nomiString("Carbs"), draft.carbohydrates, { onDraftChanged(draft.copy(carbohydrates = it)) }, numeric = true, unit = "g") }
+        item { ManualTextField(nomiString("Fat"), draft.fat, { onDraftChanged(draft.copy(fat = it)) }, numeric = true, unit = "g", last = true) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
@@ -543,15 +526,17 @@ private fun ManualTextField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     numeric: Boolean = false,
+    unit: String? = null,
+    last: Boolean = false,
 ) {
     NomiTextField(
         value = value,
         onValueChange = onValueChange,
-        label = label,
+        label = if (unit == null) label else "$label ($unit)",
         modifier = modifier,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text,
-            imeAction = ImeAction.Next,
+            imeAction = if (last) ImeAction.Done else ImeAction.Next,
         ),
     )
 }
@@ -563,18 +548,7 @@ private fun MealCategorySelector(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(nomiString("Meal"), style = MaterialTheme.typography.labelLarge)
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            MealCategory.entries.forEachIndexed { index, category ->
-                SegmentedButton(
-                    selected = selected == category,
-                    onClick = { onSelected(category) },
-                    shape = SegmentedButtonDefaults.itemShape(index, MealCategory.entries.size),
-                    label = { Text(category.localizedDisplayName().take(1)) },
-                    icon = {},
-                )
-            }
-        }
-        Text(selected.localizedDisplayName(), style = MaterialTheme.typography.bodySmall)
+        JournalChoices(MealCategory.entries, selected, { it.localizedDisplayName() }, onSelected, columns = 2)
     }
 }
 

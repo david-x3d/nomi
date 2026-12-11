@@ -70,7 +70,6 @@ internal fun mapSettings(
         unitSystem = if (prefs.weightUnit == WeightUnitPreference.KILOGRAMS) UnitSystem.METRIC else UnitSystem.IMPERIAL,
         activityTargetAdjustment = prefs.adjustTargetFromActivity,
         calorieEstimateBias = prefs.calorieEstimateBias,
-        goalsCardStyle = prefs.goalsCardStyle,
         healthConnectAvailable = health.status != HealthConnectPermissionStatus.UNAVAILABLE,
         healthConnectEnabled = health.status == HealthConnectPermissionStatus.CONNECTED ||
             health.status == HealthConnectPermissionStatus.PARTIAL,

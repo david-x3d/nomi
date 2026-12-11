@@ -3,23 +3,15 @@ package com.nomi.app.ui.today
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Article
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ui.capture.BarcodeCaptureScreen
 import com.nomi.app.ui.capture.PhotoCaptureScreen
 import com.nomi.app.ui.capture.PhotoCaptureSubject
 import com.nomi.app.ui.localization.nomiString
+import com.nomi.app.ui.components.JournalChoices
 
 /** Renders the active inline capture; its state and effects are owned separately. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -50,29 +42,12 @@ internal fun InlineTodayCapture(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (subject != PhotoCaptureSubject.MENU) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = subject == PhotoCaptureSubject.MEAL,
-                        onClick = { capture.subject = PhotoCaptureSubject.MEAL },
-                        label = { Text(nomiString("Photo")) },
-                        leadingIcon = {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null)
-                        },
-                    )
-                    FilterChip(
-                        selected = subject == PhotoCaptureSubject.NUTRITION_LABEL,
-                        onClick = {
-                            capture.subject = PhotoCaptureSubject.NUTRITION_LABEL
-                        },
-                        label = { Text(nomiString("Nutrition label")) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Article, contentDescription = null)
-                        },
-                    )
-                }
+                JournalChoices(
+                    listOf(PhotoCaptureSubject.MEAL, PhotoCaptureSubject.NUTRITION_LABEL),
+                    subject,
+                    { if (it == PhotoCaptureSubject.MEAL) nomiString("Photo") else nomiString("Nutrition label") },
+                    { capture.subject = it },
+                )
             }
             PhotoCaptureScreen(
                 subject = subject,

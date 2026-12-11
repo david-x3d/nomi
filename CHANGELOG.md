@@ -1,3 +1,11 @@
+## 3.1.0
+
+- Today shows remaining calories again after you back out of food entry. Unfinished text stays available to resume.
+- Redesigned Goals, Settings, nutrition details, History, Progress, the food library, and manual entry. Nutrient goals now use progress bars for everyone.
+- Exa searches use Auto with a nutrition-specific objective. Source icons appear as results arrive, and GPT-6 Luna on OpenRouter uses a shorter response format for foods that need no serving conversion.
+- More measured entries skip remote interpretation. Matching entries can share research across the journal, background queue, and paired watch.
+- Weight charts respect the time between measurements and show changes in the selected units.
+
 ## 3.0
 
 - Redesigned Today, Progress, Settings, food details, and capture flows with Material 3 Expressive.

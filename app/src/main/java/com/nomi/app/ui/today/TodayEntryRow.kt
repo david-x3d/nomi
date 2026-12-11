@@ -19,8 +19,6 @@ internal fun TodayEntryRow(
     onCloseComposer: () -> Unit,
     onTextChanged: (String) -> Unit,
     onAnalyze: () -> Unit,
-    onDismissDraft: () -> Unit,
-    onDeleteFoodImmediately: (Long) -> Unit,
     onFoodClick: (Long) -> Unit,
     onEditEntryText: (TodayFoodEntry) -> Unit,
     onDeleteFood: (TodayFoodEntry) -> Unit,
@@ -41,11 +39,6 @@ internal fun TodayEntryRow(
             initialCaret = caret,
             onTextChanged = onTextChanged,
             onAnalyze = { haptics.sent(); onCloseComposer(); onAnalyze() },
-            onEmptied = {
-                haptics.removed()
-                onDismissDraft()
-                onDeleteFoodImmediately(entry.id)
-            },
         )
         pending == null -> SwipeToDeleteFoodRow(
             entry = entry,

@@ -20,7 +20,6 @@ import com.nomi.app.data.local.model.FavoriteFoodWithCatalog
 import com.nomi.app.data.local.model.SavedMealWithItems
 import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.CalorieEstimateBias
-import com.nomi.app.data.preferences.GoalsCardStyle
 import com.nomi.app.data.preferences.HeightUnitPreference
 import com.nomi.app.data.preferences.MicronutrientPreferences
 import com.nomi.app.data.preferences.ProviderPipeline
@@ -265,6 +264,7 @@ class AppViewModel(
         inUserLanguage = { inUserLanguage(it) },
         findBarcodeProduct = container.openFoodFacts::findByBarcode,
         emitEvent = mutableEvents::emit,
+        recentFoodAnalysisCache = container.recentFoodAnalysisCache,
         usage = container.usageRecorder,
     )
     private val recentlySavedInputs: Flow<Map<String, String>> = combine(
@@ -274,6 +274,7 @@ class AppViewModel(
 
     val isOnline: StateFlow<Boolean> = container.pendingLoggingManager.isOnline
 
+    val pendingSources = container.pendingLoggingManager.pendingSources
     val pendingFoodLogs: StateFlow<List<PendingFoodLogEntity>> = selectedDate
         .flatMapLatest { date -> repository.pendingFoodLogs(date.toString()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -326,8 +327,8 @@ class AppViewModel(
         }
     }
 
-    private val todayDisplayPreferences = repository.preferences
-        .map { it.micronutrients to it.goalsCardStyle }
+    private val micronutrientPreferences = repository.preferences
+        .map { it.micronutrients }
         .distinctUntilChanged()
 
     private val adjustTargetFromActivityPref = repository.preferences
@@ -339,11 +340,11 @@ class AppViewModel(
             .onEach { dayLogSnapshot = it },
         repository.currentPlan,
         selectedDate,
-        todayDisplayPreferences,
+        micronutrientPreferences,
         recentlySavedInputs,
-    ) { logs, plan, date, (micronutrients, goalsCardStyle), freshInputs ->
+    ) { logs, plan, date, micronutrients, freshInputs ->
         mapToday(
-            date, logs, plan, micronutrients, goalsCardStyle, freshInputs,
+            date, logs, plan, micronutrients, freshInputs,
             language = currentLanguage(),
             fallbackZone = zoneId,
         )
@@ -1260,10 +1261,6 @@ class AppViewModel(
 
     fun setActivityAdjustment(enabled: Boolean) {
         viewModelScope.launch { repository.appPreferencesStore.setAdjustTargetFromActivity(enabled) }
-    }
-
-    fun setGoalsCardStyle(style: GoalsCardStyle) {
-        viewModelScope.launch { repository.appPreferencesStore.setGoalsCardStyle(style) }
     }
 
     fun setCalorieEstimateBias(bias: CalorieEstimateBias) {

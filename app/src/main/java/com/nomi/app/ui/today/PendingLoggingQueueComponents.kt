@@ -1,15 +1,19 @@
 package com.nomi.app.ui.today
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -25,7 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,8 +37,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,10 +54,14 @@ import com.nomi.app.ai.model.AiProcessingStage
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
 import com.nomi.app.integration.logging.PendingLoggingStatus
 import com.nomi.app.ui.components.AnimatedWebsiteIconStack
+import com.nomi.app.ui.components.WebsiteFaviconUrl
+import com.nomi.app.ui.components.researchSourceIconSlots
 import com.nomi.app.ui.components.NomiShapes
 import com.nomi.app.ui.components.nomiCardBorder
 import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.localization.nomiString
+import com.nomi.app.ui.theme.animationsAreDisabled
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun OfflineQueueBanner(
@@ -102,13 +118,14 @@ internal fun OfflineQueueBanner(
 @Composable
 internal fun PendingMealCard(
     entry: PendingFoodLogEntity,
+    sourceUrls: List<String>,
     onRetry: (Long) -> Unit,
     onEdit: (PendingFoodLogEntity) -> Unit,
     onCancel: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (entry.status) {
-        PendingLoggingStatus.PROCESSING -> ProcessingPendingCard(entry, onCancel, modifier)
+        PendingLoggingStatus.PROCESSING -> ProcessingPendingCard(entry, sourceUrls, onCancel, modifier)
         PendingLoggingStatus.QUEUED_OFFLINE -> QueuedOfflineCard(entry, onRetry, onEdit, onCancel, modifier)
         else -> FailedPendingCard(entry, onRetry, onEdit, onCancel, modifier)
     }
@@ -118,6 +135,7 @@ internal fun PendingMealCard(
 @Composable
 private fun ProcessingPendingCard(
     entry: PendingFoodLogEntity,
+    sourceUrls: List<String>,
     onCancel: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -131,6 +149,7 @@ private fun ProcessingPendingCard(
         onCancel = { onCancel(entry.id) },
         modifier = modifier,
         runsInBackground = true,
+        sourceUrls = sourceUrls,
     )
 }
 
@@ -183,11 +202,18 @@ internal fun MealProcessingCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = stage.localizedPendingLabel(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Crossfade(
+                        targetState = stage,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "Meal processing stage",
+                    ) { current ->
+                        Text(
+                            text = current.localizedPendingLabel(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 IconButton(onClick = onCancel) {
                     Icon(
@@ -198,38 +224,92 @@ internal fun MealProcessingCard(
                 }
             }
 
-            LinearWavyProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
+            MealProcessingSteps(stage)
 
-            if (runsInBackground) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    Text(
-                        text = nomiString("Finishes in the background if you leave Nomi"),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-            }
-            if (onEditText != null || sourceUrls.isNotEmpty()) {
+            if (runsInBackground || onEditText != null || sourceUrls.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val sites = remember(sourceUrls) { researchSourceIconSlots(sourceUrls).filterNotNull() }
+                    if (sites.isNotEmpty()) {
+                        LiveResearchSites(sites, Modifier.weight(1f))
+                    } else if (runsInBackground) {
+                        if (stage == AiProcessingStage.FINDING_NUTRITION) {
+                            AnimatedWebsiteIconStack(sourceUrls = emptyList())
+                        }
+                        Text(
+                            text = nomiString("Finishes in the background if you leave Nomi"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     if (onEditText != null) {
                         TextButton(onClick = onEditText) { Text(nomiString("Edit text")) }
                     }
-                    if (sourceUrls.isNotEmpty() || stage == AiProcessingStage.FINDING_NUTRITION) {
-                        AnimatedWebsiteIconStack(sourceUrls = sourceUrls)
-                    }
                 }
+            }
+        }
+    }
+}
+
+/** Show only domains actually returned. Rotate the label without delaying the result. */
+@Composable
+private fun LiveResearchSites(sites: List<String>, modifier: Modifier) {
+    val hosts = remember(sites) { sites.mapNotNull(WebsiteFaviconUrl::normalizePublicHttpsHostname) }
+    val reduceMotion = animationsAreDisabled()
+    var index by remember(hosts, reduceMotion) { mutableIntStateOf(0) }
+    LaunchedEffect(hosts, reduceMotion) {
+        if (!reduceMotion && hosts.size > 1) {
+            while (true) {
+                delay(1_500L)
+                index = (index + 1) % hosts.size
+            }
+        }
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AnimatedWebsiteIconStack(sourceUrls = sites, maxIcons = sites.size)
+        Crossfade(
+            targetState = if (reduceMotion) hosts.joinToString(" · ") else hosts[index],
+            modifier = Modifier.weight(1f),
+            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+            label = "Nutrition source",
+        ) { host ->
+            Text(
+                text = host,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** One segment per real stage. Only the active one moves while its duration is unknown. */
+@Composable
+private fun MealProcessingSteps(stage: AiProcessingStage) {
+    val reduceMotion = animationsAreDisabled()
+    val primary = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        AiProcessingStage.entries.forEach { step ->
+            val segment = Modifier.weight(1f).height(4.dp)
+            if (step == stage && !reduceMotion) {
+                LinearProgressIndicator(modifier = segment, color = primary, trackColor = primary.copy(alpha = 0.18f))
+            } else {
+                val color = when {
+                    step < stage -> primary
+                    step == stage -> primary.copy(alpha = 0.6f)
+                    else -> track
+                }
+                Box(segment.background(color, CircleShape))
             }
         }
     }
@@ -392,6 +472,6 @@ private fun FailedPendingCard(
 private fun AiProcessingStage.localizedPendingLabel(): String = when (this) {
     AiProcessingStage.UNDERSTANDING_MEAL -> nomiString("Understanding meal…")
     AiProcessingStage.FINDING_NUTRITION -> nomiString("Researching nutrition…")
-    AiProcessingStage.CHECKING_PORTIONS -> nomiString("Checking portions…")
+    AiProcessingStage.CHECKING_PORTIONS -> nomiString("Checking sources and portions")
     AiProcessingStage.PUTTING_IT_TOGETHER -> nomiString("Putting it together…")
 }
