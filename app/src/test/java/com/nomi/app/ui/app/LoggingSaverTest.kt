@@ -14,8 +14,8 @@ class LoggingSaverTest {
         var written = emptyList<FoodLogEntity>()
         var replaced: Long? = null
         val saver = LoggingSaver(
-            cacheItem = { error("Grouped rows must keep their own nutrition snapshots") },
-            cacheManual = { null },
+            cacheItem = { _, _ -> error("Grouped rows must keep their own nutrition snapshots") },
+            cacheManual = { _, _ -> null },
             writeRows = { rows, id -> written = rows; replaced = id; listOf(11, 12) },
         )
         val context = LoggingSaveContext(testLogDestination, 7, listOf("https://evidence.test"), "Apple and pear", "meal")
@@ -34,7 +34,7 @@ class LoggingSaverTest {
     fun `a manual rewrite passes the captured replacement to the same atomic writer`() = runBlocking {
         var row: FoodLogEntity? = null
         var replaced: Long? = null
-        val saver = LoggingSaver({ null }, { 99 }, { rows, id -> row = rows.single(); replaced = id; listOf(1) })
+        val saver = LoggingSaver({ _, _ -> null }, { _, _ -> 99 }, { rows, id -> row = rows.single(); replaced = id; listOf(1) })
         saver.saveManual(
             ManualFoodDraft("Apple", "100", "g", "100", "1", "20", "2", MealCategory.LUNCH),
             LoggingSaveContext(testLogDestination, 7),
@@ -47,7 +47,7 @@ class LoggingSaverTest {
     @Test
     fun `an invalid analysis is rejected before caching or writing`() {
         var wrote = false
-        val saver = LoggingSaver({ error("Must validate first") }, { null }, { _, _ -> wrote = true; emptyList() })
+        val saver = LoggingSaver({ _, _ -> error("Must validate first") }, { _, _ -> null }, { _, _ -> wrote = true; emptyList() })
         assertThrows(Exception::class.java) {
             runBlocking {
                 saver.saveAnalysis(

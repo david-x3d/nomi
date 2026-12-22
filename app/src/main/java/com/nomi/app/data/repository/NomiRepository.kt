@@ -18,6 +18,7 @@ import com.nomi.app.data.local.entity.NutritionValues
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
 import com.nomi.app.data.local.entity.SavedMealEntity
 import com.nomi.app.data.local.entity.SavedMealItemEntity
+import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
 import com.nomi.app.data.local.entity.scaledBy
@@ -30,6 +31,12 @@ import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.AppPreferencesStore
 import com.nomi.app.data.preferences.DataStoreAppPreferencesStore
 import com.nomi.app.domain.PortionChangeValidator
+import com.nomi.app.domain.travel.TripProblem
+import com.nomi.app.domain.travel.activeOn
+import com.nomi.app.domain.travel.duringTrip
+import com.nomi.app.domain.travel.endedOn
+import com.nomi.app.domain.travel.isActiveOn
+import com.nomi.app.domain.travel.tripProblem
 import com.nomi.app.domain.usecase.FoodAnalysisCacheKey
 import com.nomi.app.domain.usecase.canPersistForResearchReuse
 import com.nomi.app.domain.usecase.foodResearchExpiry
@@ -38,6 +45,8 @@ import java.time.ZoneId
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -137,6 +146,7 @@ class NomiRepository(
     private val debugDao = database.aiDebugEventDao()
     private val usageDao = database.aiUsageEventDao()
     private val pendingLogDao = database.pendingFoodLogDao()
+    private val tripDao = database.tripDao()
     private val researchCacheJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -145,6 +155,33 @@ class NomiRepository(
 
     val profile: Flow<UserProfileEntity?> = profileDao.observeProfile()
     val currentPlan: Flow<NutritionPlanEntity?> = profileDao.observeCurrentPlan()
+    val trips: Flow<List<TripEntity>> = tripDao.observeTrips()
+
+    /**
+     * The target that counts on [localDate]: the stored plan, or what a trip on that day makes of
+     * it. Every surface that shows a target reads it here. Never hand the result to [saveNewPlan].
+     */
+    fun planOn(localDate: LocalDate): Flow<NutritionPlanEntity?> =
+        combine(currentPlan, trips) { plan, trips -> plan?.duringTrip(trips.activeOn(localDate)) }
+            .distinctUntilChanged()
+
+    /** Adds or changes a trip, or returns what is wrong with it and stores nothing. */
+    suspend fun saveTrip(trip: TripEntity): TripProblem? = database.withTransaction {
+        val problem = tripProblem(trip, tripDao.trips())
+        if (problem == null) {
+            if (trip.id == 0L) tripDao.insert(trip) else tripDao.update(trip)
+        }
+        problem
+    }
+
+    suspend fun endTrip(id: Long, today: LocalDate) = database.withTransaction {
+        tripDao.trips().firstOrNull { it.id == id && it.isActiveOn(today) }?.let { trip ->
+            tripDao.update(trip.endedOn(today).copy(updatedAtEpochMillis = System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun deleteTrip(id: Long): Boolean = tripDao.deleteById(id) == 1
+
     val planHistory: Flow<List<NutritionPlanEntity>> = profileDao.observePlanHistory()
     val preferences: Flow<AppPreferences> = appPreferencesStore.preferences
     val favorites: Flow<List<FavoriteFoodWithCatalog>> = catalogDao.observeFavorites()
@@ -305,10 +342,15 @@ class NomiRepository(
     suspend fun deleteFood(food: FoodEntity): Boolean = catalogDao.deleteFood(food) == 1
     suspend fun foodByBarcode(barcode: String): FoodEntity? = catalogDao.foodByBarcode(barcode.trim())
 
-    suspend fun foodByIdentity(normalizedName: String, normalizedBrand: String?): FoodEntity? =
+    suspend fun foodByIdentity(
+        normalizedName: String,
+        normalizedBrand: String?,
+        country: String?,
+    ): FoodEntity? =
         catalogDao.foodByIdentity(
             normalizedName = normalize(normalizedName),
             normalizedBrand = normalizedBrand?.let(::normalize),
+            country = country,
         )
 
     /** Returns only validated web research that has not reached its 21-day refresh point. */

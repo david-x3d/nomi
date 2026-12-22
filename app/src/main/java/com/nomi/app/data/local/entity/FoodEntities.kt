@@ -60,6 +60,8 @@ data class FoodEntity(
     @ColumnInfo(name = "last_verified_at_epoch_millis") val lastVerifiedAtEpochMillis: Long? = null,
     @ColumnInfo(name = "created_at_epoch_millis") val createdAtEpochMillis: Long,
     @ColumnInfo(name = "updated_at_epoch_millis") val updatedAtEpochMillis: Long,
+    /** Where a trip had this looked up (ISO alpha-2); null for everything found at home. */
+    val country: String? = null,
 )
 
 @Entity(

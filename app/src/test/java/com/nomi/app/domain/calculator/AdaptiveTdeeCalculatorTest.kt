@@ -1,6 +1,7 @@
 package com.nomi.app.domain.calculator
 
 import com.nomi.app.data.local.entity.NutritionPlanEntity
+import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
 import com.nomi.app.data.local.model.DailyNutritionTotals
@@ -118,5 +119,63 @@ class AdaptiveTdeeCalculatorTest {
         assertEquals(1, insufficient.loggedDays)
         assertEquals(2, insufficient.weighInDays)
         assertEquals(4, insufficient.spanDays)
+    }
+
+    private fun trip(startDaysAgo: Long, endDaysAgo: Long) = TripEntity(
+        id = 1, name = "Trip", startDate = today.minusDays(startDaysAgo).toString(),
+        endDate = today.minusDays(endDaysAgo).toString(), country = "IT", goalMode = "HOLD",
+        createdAtEpochMillis = 1, updatedAtEpochMillis = 1,
+    )
+
+    private fun evaluate(
+        weights: List<WeightEntryEntity>,
+        nutrition: List<DailyNutritionTotals>,
+        trips: List<TripEntity>,
+    ) = AdaptiveTdeeCalculator.evaluate(
+        today, profile, plan, weights, nutrition, AdaptiveTdeePreferences(), trips,
+    )
+
+    @Test
+    fun aTripThatIsOverLongAgoChangesNothing() {
+        val weights = (27L downTo 1L).map { weight(it, 80.0 - (27 - it) * 0.03) }
+        val nutrition = (27L downTo 1L).map { intake(it, 2_200.0) }
+        assertEquals(evaluate(weights, nutrition, emptyList()), evaluate(weights, nutrition, listOf(trip(90, 80))))
+        assertEquals(today.minusDays(27), AdaptiveTdeeCalculator.windowStart(today))
+    }
+
+    @Test
+    fun weightGainedAndFoodEatenOnATripAreIgnored() {
+        // 80 kg on 2,400 kcal before and after, but two kilograms heavier once back from ten days
+        // of 4,000 kcal. The trip ends 15 days ago, its recovery 10 days ago.
+        val before = (45L downTo 25L)
+        val during = (24L downTo 10L)
+        val after = (9L downTo 1L)
+        val weights = before.map { weight(it, 80.0) } + during.map { weight(it, 83.0) } + after.map { weight(it, 82.0) }
+        val nutrition = before.map { intake(it, 2_400.0) } + during.map { intake(it, 4_000.0) } +
+            after.map { intake(it, 2_400.0) }
+
+        val ready = evaluate(weights, nutrition, listOf(trip(24, 15))) as AdaptiveTdeeEstimate.Ready
+        assertEquals(2_400, ready.estimatedTdeeKcal)
+        assertEquals(2_400, ready.averageIntakeKcal)
+        assertEquals(0.0, ready.weeklyWeightChangeKg, 0.0001)
+        assertTrue(!ready.pausedForTrip)
+    }
+
+    @Test
+    fun theWindowReachesBackByTheDaysATripTookOut() {
+        // Ten trip days and five recovery days, all inside the last 28.
+        assertEquals(today.minusDays(42), AdaptiveTdeeCalculator.windowStart(today, listOf(trip(24, 15))))
+    }
+
+    @Test
+    fun theDaysAfterATripStillPauseTheCheckIn() {
+        val weights = (40L downTo 1L).map { weight(it, 80.0) }
+        val nutrition = (40L downTo 1L).map { intake(it, 2_900.0) }
+        fun ready(endDaysAgo: Long) =
+            evaluate(weights, nutrition, listOf(trip(endDaysAgo + 4, endDaysAgo))) as AdaptiveTdeeEstimate.Ready
+        assertTrue(ready(endDaysAgo = 5).pausedForTrip)
+        assertTrue(!ready(endDaysAgo = 5).checkInAvailable)
+        assertTrue(!ready(endDaysAgo = 6).pausedForTrip)
+        assertTrue(ready(endDaysAgo = 6).checkInAvailable)
     }
 }

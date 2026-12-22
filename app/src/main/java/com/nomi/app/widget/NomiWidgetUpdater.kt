@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -69,8 +70,10 @@ object NomiWidgetUpdater {
             val repository = (appContext as NomiApplication).container.repository
             combine(
                 observedDate.flatMapLatest { repository.dayTotals(it) },
-                repository.currentPlan,
-            ) { totals, plan -> totals to plan }
+                observedDate.flatMapLatest { repository.planOn(LocalDate.parse(it)) },
+                appContext.container.activityTarget.bonus,
+                repository.preferences.map { it.adjustTargetFromActivity },
+            ) { totals, plan, bonus, adjusts -> listOf(totals, plan, bonus, adjusts) }
                 .distinctUntilChanged()
                 .collect {
                     runCatching { updateAll(appContext) }
@@ -117,11 +120,14 @@ object NomiWidgetUpdater {
         val profile = runCatching { repository.profile.first() }.getOrNull()
         if (profile?.onboardingCompleted != true) return NomiWidgetSnapshot.EMPTY
 
-        val totals = runCatching { repository.dayTotals(todayLocalDate()).first() }.getOrNull()
-        val plan = runCatching { repository.currentPlan.first() }.getOrNull()
+        val date = LocalDate.now(ZoneId.systemDefault())
+        val totals = runCatching { repository.dayTotals(date.toString()).first() }.getOrNull()
+        val plan = runCatching { repository.planOn(date).first() }.getOrNull()
+        val adjusts = runCatching { repository.preferences.first().adjustTargetFromActivity }.getOrDefault(false)
+        val walked = appContext.container.activityTarget.kcalOn(date, enabled = adjusts)
         return NomiWidgetSnapshot(
             caloriesKcal = totals?.caloriesKcal ?: 0.0,
-            calorieTargetKcal = plan?.calorieTargetKcal,
+            calorieTargetKcal = plan?.calorieTargetKcal?.plus(walked),
             proteinGrams = totals?.proteinGrams ?: 0.0,
             proteinTargetGrams = plan?.proteinTargetGrams,
             carbohydrateGrams = totals?.carbohydrateGrams ?: 0.0,

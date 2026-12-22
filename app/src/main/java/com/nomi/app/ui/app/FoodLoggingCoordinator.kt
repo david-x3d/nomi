@@ -22,6 +22,7 @@ import com.nomi.app.ui.today.AddFoodMethod
 import com.nomi.app.ui.today.MealCategory
 import com.nomi.app.ui.today.TodayFoodEntry
 import com.nomi.app.ui.today.reeditableText
+import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,8 @@ internal class FoodLoggingCoordinator(
     private val recentFoodAnalysisCache: RecentFoodAnalysisCache,
     private val externalGroupId: String? = null,
     private val usage: AiUsageRecorder? = null,
+    /** The country a trip puts a day in, or null at home; see [com.nomi.app.domain.travel.foodCountryOn]. */
+    private val countryOn: (LocalDate) -> String? = { null },
 ) {
     val recentlySavedInputs = MutableStateFlow<Map<String, String>>(emptyMap())
     private val draft = LoggingDraft()
@@ -56,8 +59,8 @@ internal class FoodLoggingCoordinator(
     private val requests = LoggingRequests(scope)
     private val saves = LoggingSaveController(scope)
     private val saver = LoggingSaver(
-        cacheItem = { foodCatalog.cache(it) },
-        cacheManual = { foodCatalog.cache(it) },
+        cacheItem = { item, date -> foodCatalog.cache(item, countryOn(date)) },
+        cacheManual = { log, date -> foodCatalog.cache(log, countryOn(date)) },
         writeRows = repository::saveLoggingRows,
     )
 
@@ -164,7 +167,7 @@ internal class FoodLoggingCoordinator(
         draft.mutableLoggingState.value = FoodLoggingUiState.Manual(value)
     }
 
-    private val menu = MenuScanController(providers, scope, inUserLanguage) { dishes, text ->
+    private val menu = MenuScanController(providers, scope, inUserLanguage, ::tripCountry) { dishes, text ->
         beginLogging(AddFoodMethod.TYPE, text)
         pendingMenuDishes = dishes
         pendingMenuLoggingText = text
@@ -199,7 +202,7 @@ internal class FoodLoggingCoordinator(
     suspend fun interpret(text: String): ParsedFoodIntent = foodCatalog.withKnownSpellings(
         LocalFoodIntentParser.parseOrNull(text)?.also {
             usage?.recordLocalParse("FOOD_INTERPRETATION", "local-intent-parser")
-        } ?: providers.withProvider(ProviderPipeline.FOOD_INTERPRETATION) { it.parseFood(text) },
+        } ?: providers.withProvider(ProviderPipeline.FOOD_INTERPRETATION, tripCountry()) { it.parseFood(text) },
     )
 
     /** Binds the routing rules to this app's configured cheap classifier. */
@@ -211,7 +214,7 @@ internal class FoodLoggingCoordinator(
         scope, debug, editRouter(), ::interpret,
         research = { intent ->
             val request = requests.current
-            if (request == null) providers.researchNutrition(intent) else researchNutrition(intent, request)
+            if (request == null) providers.researchNutrition(intent, tripCountry()) else researchNutrition(intent, request)
         },
         preview = { draft.mutableLoggingState.value as? FoodLoggingUiState.Preview },
         updatePreview = { draft.mutableLoggingState.value = it },
@@ -234,8 +237,9 @@ internal class FoodLoggingCoordinator(
     suspend fun tryResolveAndSaveLocally(text: String, method: AddFoodMethod): Boolean {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return false
-        val key = foodAnalysisCacheKey(trimmed)
-        val local = resolver.resolveLocalOnly(trimmed, key) ?: return false
+        val country = countryOn(destination().date)
+        val key = foodAnalysisCacheKey(trimmed, country)
+        val local = resolver.resolveLocalOnly(trimmed, key, country) ?: return false
         draft.destination = destination()
         draft.lastLoggingText = trimmed
         val request = beginRequest()
@@ -252,15 +256,15 @@ internal class FoodLoggingCoordinator(
         if (text.isBlank()) return
         val menuDishes = pendingMenuDishes.takeIf { pendingMenuLoggingText == text && it.isNotEmpty() }
         draft.lastLoggingText = text
-        val key = foodAnalysisCacheKey(text)
         val request = beginRequest()
+        val key = foodAnalysisCacheKey(text, request.tripCountry)
         draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
             AiProcessingStage.UNDERSTANDING_MEAL, originalText = text,
         )
         requests.launch(request) {
             try {
                 val analysis = resolver.resolve(
-                    text, menuDishes, key,
+                    text, menuDishes, key, request.tripCountry,
                     onResearch = {
                         if (requests.isCurrent(request)) {
                             draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
@@ -451,8 +455,12 @@ internal class FoodLoggingCoordinator(
 
     private fun beginRequest(): LoggingRequest {
         capture.clearScanAmount()
-        return requests.begin(draft.destination ?: destination(), draft.mutableEditedEntryId.value)
+        val target = draft.destination ?: destination()
+        return requests.begin(target, draft.mutableEditedEntryId.value, countryOn(target.date))
     }
+
+    private fun tripCountry(): String? =
+        countryOn((requests.current?.destination ?: draft.destination ?: destination()).date)
 
     private fun cancelAnalysis() {
         capture.clearScanAmount()
@@ -460,15 +468,15 @@ internal class FoodLoggingCoordinator(
     }
 
     private suspend fun researchNutrition(intent: ParsedFoodIntent, request: LoggingRequest): FoodAnalysis =
-        providers.researchNutrition(intent) { urls ->
+        providers.researchNutrition(intent, request.tripCountry) { urls ->
             if (requests.recordSources(request, urls)) showResearchSources(urls)
         }
 
-    private fun foodAnalysisCacheKey(text: String): FoodAnalysisCacheKey {
+    private fun foodAnalysisCacheKey(text: String, tripCountry: String?): FoodAnalysisCacheKey {
         val prefs = preferences.value
         return FoodAnalysisCacheKey.create(
             input = text,
-            localeCountry = Locale.getDefault().country,
+            localeCountry = tripCountry ?: Locale.getDefault().country,
             interpretationProviderIdentity = prefs.foodInterpretationProvider.cacheIdentity(),
             researchProviderIdentity = prefs.foodResearchProvider.cacheIdentity() + "\u001e" +
                 prefs.smartFallbackProvider.cacheIdentity() +

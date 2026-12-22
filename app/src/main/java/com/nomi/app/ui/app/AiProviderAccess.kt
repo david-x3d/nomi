@@ -54,6 +54,7 @@ internal class AiProviderAccess(
     /** One policy owns the order: primary research, configured fallback research, then estimate. */
     suspend fun researchNutrition(
         intent: ParsedFoodIntent,
+        tripCountry: String? = null,
         onResearchSources: suspend (List<String>) -> Unit = {},
     ): FoodAnalysis {
         val consulted = linkedSetOf<String>()
@@ -63,7 +64,7 @@ internal class AiProviderAccess(
         }
         return runNutritionResearchPolicy(
             primary = {
-                withConfiguredResearchProvider(onResearchSources = ::reportSources) { provider ->
+                withConfiguredResearchProvider(tripCountry, ::reportSources) { provider ->
                     if (provider is OpenAiCompatibleProviders) {
                         provider.researchSourcedNutrition(intent, ::reportSources)
                     } else {
@@ -77,18 +78,18 @@ internal class AiProviderAccess(
                 routeResearch(
                     selection = selection,
                     viaExa = {
-                        withExaResearch(prefs, selection, ::reportSources) { it.researchNutrition(intent) }
+                        withExaResearch(prefs, selection, tripCountry, ::reportSources) { it.researchNutrition(intent) }
                     },
                     direct = {
                         withSmartFallbackCredential(prefs, selection) { config, key ->
-                            providerFor(config, key).researchSourcedNutrition(intent, ::reportSources)
+                            providerFor(config, key, tripCountry).researchSourcedNutrition(intent, ::reportSources)
                         }
                     },
                 )
             },
             estimate = {
                 withConfiguredProvider(ProviderPipeline.FOOD_RESEARCH) { config, key ->
-                    providerFor(config, key).estimateNutritionWithSources(intent, consulted.toList())
+                    providerFor(config, key, tripCountry).estimateNutritionWithSources(intent, consulted.toList())
                 }
             },
             onFallback = { error ->
@@ -111,8 +112,10 @@ internal class AiProviderAccess(
     /** Runs [block] against the provider configured for [pipeline], with its stored key. */
     suspend fun <T> withProvider(
         pipeline: ProviderPipeline,
+        tripCountry: String? = null,
         block: suspend (OpenAiCompatibleProviders) -> T,
-    ): T = withConfiguredProvider(pipeline) { config, key -> block(providerFor(config, key)) }
+    ): T = withConfiguredProvider(pipeline) { config, key -> block(providerFor(config, key, tripCountry)) }
+
     private suspend fun loadedPreferences(): AppPreferences = container.repository.preferences.first()
 
     private suspend fun <T> withConfiguredProvider(
@@ -129,6 +132,7 @@ internal class AiProviderAccess(
     }
 
     private suspend fun <T> withConfiguredResearchProvider(
+        tripCountry: String?,
         onResearchSources: suspend (List<String>) -> Unit,
         block: suspend (NutritionResearchProvider) -> T,
     ): T {
@@ -136,10 +140,10 @@ internal class AiProviderAccess(
         val selection = prefs.foodResearchProvider
         return routeResearch(
             selection = selection,
-            viaExa = { withExaResearch(prefs, selection, onResearchSources, block) },
+            viaExa = { withExaResearch(prefs, selection, tripCountry, onResearchSources, block) },
             direct = {
                 withConfiguredProvider(ProviderPipeline.FOOD_RESEARCH) { config, key ->
-                    block(providerFor(config, key))
+                    block(providerFor(config, key, tripCountry))
                 }
             },
         )
@@ -149,6 +153,7 @@ internal class AiProviderAccess(
     private suspend fun <T> withExaResearch(
         prefs: AppPreferences,
         selection: ProviderSelection,
+        tripCountry: String?,
         onResearchSources: suspend (List<String>) -> Unit,
         block: suspend (NutritionResearchProvider) -> T,
     ): T {
@@ -157,7 +162,13 @@ internal class AiProviderAccess(
             val readerCredential = AiRuntimeCredential.from(readerChars.concatToString())
             container.secretStore.useSecret(exaSecretId()) { exaChars ->
                 val exaCredential = AiRuntimeCredential.from(exaChars.concatToString())
-                block(exaResearchProvider(config, readerCredential, exaCredential, onResearchSources = onResearchSources))
+                block(
+                    exaResearchProvider(
+                        config, readerCredential, exaCredential,
+                        tripCountry = tripCountry,
+                        onResearchSources = onResearchSources,
+                    ),
+                )
             } ?: error("Add the Exa API key in Settings first.")
         } ?: error("Add the ${config.kind.readerKeyOwner()} API key in Settings first.")
     }
@@ -228,6 +239,7 @@ internal class AiProviderAccess(
         readerCredential: AiRuntimeCredential,
         exaCredential: AiRuntimeCredential,
         exaSearch: ExaNutritionSearchGateway = container.cachedExaSearch,
+        tripCountry: String? = null,
         onResearchSources: suspend (List<String>) -> Unit = {},
     ) = ExaGeminiNutritionProvider(
         exaSearch = exaSearch,
@@ -239,13 +251,18 @@ internal class AiProviderAccess(
         exaCredential = { exaCredential },
         geminiConfig = config,
         geminiCredential = { readerCredential },
+        tripCountry = tripCountry,
         searchProgressSink = onResearchSources,
         debugSink = debug::recordExaGeminiTrace,
         calorieBiasProvider = { preferences.value.calorieEstimateBias },
         fullPageTextProvider = { preferences.value.exaFullPageText },
     )
 
-    private fun providerFor(config: AiProviderConfig, credential: AiRuntimeCredential) =
+    private fun providerFor(
+        config: AiProviderConfig,
+        credential: AiRuntimeCredential,
+        tripCountry: String? = null,
+    ) =
         OpenAiCompatibleProviders(
             client = container.openAiClient,
             parsingConfig = config,
@@ -256,6 +273,7 @@ internal class AiProviderAccess(
             portionCredential = { credential },
             visionConfig = config,
             visionCredential = { credential },
+            tripCountry = tripCountry,
             calorieBiasProvider = { preferences.value.calorieEstimateBias },
             nutritionDebugSink = debug::recordNutritionScalingTrace,
         )

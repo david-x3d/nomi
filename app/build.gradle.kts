@@ -105,6 +105,9 @@ android {
         )
     }
 
+    // Room's exported schemas, so the migration test can create an old database on the device.
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }

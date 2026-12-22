@@ -76,10 +76,12 @@ interface FoodCatalogDao {
               (:normalizedBrand IS NULL AND (brand IS NULL OR TRIM(brand) = ''))
               OR LOWER(TRIM(COALESCE(brand, ''))) = COALESCE(:normalizedBrand, '')
           )
+          AND (country IS :country OR is_user_created = 1)
+        ORDER BY is_user_created ASC
         LIMIT 1
         """,
     )
-    suspend fun foodByIdentity(normalizedName: String, normalizedBrand: String?): FoodEntity?
+    suspend fun foodByIdentity(normalizedName: String, normalizedBrand: String?, country: String?): FoodEntity?
 
     @Transaction
     @Query("SELECT * FROM foods WHERE id = :id LIMIT 1")

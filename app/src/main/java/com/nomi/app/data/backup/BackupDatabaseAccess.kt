@@ -25,6 +25,7 @@ internal suspend fun NomiDatabase.readBackupPayload(
         savedMealItems = queryRows("saved_meal_items") { readSavedMealItem() },
         weightEntries = queryRows("weight_entries") { readWeightEntry() },
         aiUsageEvents = queryRows("ai_usage_events") { readAiUsageEvent() },
+        trips = queryRows("trips") { readTrip() },
     )
 }
 
@@ -56,6 +57,7 @@ internal suspend fun NomiDatabase.replaceWith(payload: BackupPayloadV1) {
             "weight_entries",
             "nutrition_plans",
             "user_profiles",
+            "trips",
         ).forEach { table -> db.execSQL("DELETE FROM $table") }
 
         val profileDao = profilePlanDao()
@@ -86,6 +88,7 @@ internal suspend fun NomiDatabase.replaceWith(payload: BackupPayloadV1) {
         if (payload.aiUsageEvents.isNotEmpty()) {
             aiUsageEventDao().insertAll(payload.aiUsageEvents.map { it.toEntity() })
         }
+        if (payload.trips.isNotEmpty()) tripDao().insertAll(payload.trips.map { it.toEntity() })
     }
 }
 
@@ -149,6 +152,18 @@ private fun Cursor.readFood(): BackupFoodV1 = BackupFoodV1(
     isUserCreated = boolean("is_user_created"),
     isEstimated = boolean("is_estimated"),
     lastVerifiedAtEpochMillis = nullableLong("last_verified_at_epoch_millis"),
+    createdAtEpochMillis = long("created_at_epoch_millis"),
+    updatedAtEpochMillis = long("updated_at_epoch_millis"),
+    country = nullableString("country"),
+)
+
+private fun Cursor.readTrip(): BackupTripV1 = BackupTripV1(
+    id = long("id"),
+    name = string("name"),
+    startDate = string("start_date"),
+    endDate = string("end_date"),
+    country = string("country"),
+    goalMode = string("goal_mode"),
     createdAtEpochMillis = long("created_at_epoch_millis"),
     updatedAtEpochMillis = long("updated_at_epoch_millis"),
 )

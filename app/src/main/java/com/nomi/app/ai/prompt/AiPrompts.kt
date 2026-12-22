@@ -664,10 +664,11 @@ object AiPrompts {
      * description. A calorie figure guessed from pixels would look exactly as authoritative as
      * a researched one and be worth nothing, so it is forbidden outright.
      */
-    fun identifyFoodFromPhoto(languageCode: String? = null): String = """
+    fun identifyFoodFromPhoto(languageCode: String? = null, travelCountry: String? = null): String = """
         Describe the food in this image so it can be researched afterwards. You are the eyes of
         this pipeline, not its source of nutrition.
         ${languageCode?.takeIf(String::isNotBlank)?.let { "Write food names and notes in the user's language ($it), while keeping exact printed brand/product names unchanged." }.orEmpty()}
+        ${travelCountry?.let { "The user is travelling in $it. Consider that country's dishes, usual servings, and local brands when naming what you see, but only name what the image supports." }.orEmpty()}
 
         NEVER report calories, macros, or any nutrition value, and never estimate them silently.
         A separate research step looks up real published nutrition from your description. Your
@@ -748,10 +749,11 @@ object AiPrompts {
         }
     """.trimIndent()
 
-    fun readRestaurantMenu(): String = """
+    fun readRestaurantMenu(travelCountry: String? = null): String = """
         Read every orderable food and drink that is visibly printed on this restaurant menu
         page. This is transcription and organization, not nutrition research. Never invent an
         item, ingredient, price, number, restaurant, or missing word.
+        ${travelCountry?.let { "The menu is probably from $it: expect its language, dishes, and currency. Keep names as printed." }.orEmpty()}
 
         Return a complete list, including starters, mains, sides, sauces, desserts, drinks,
         variants, and numbered combination meals. Do not stop after a sample. Keep the printed

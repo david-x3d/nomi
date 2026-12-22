@@ -100,19 +100,23 @@ fun milestoneTrail(streakDays: Int, count: Int = 4): List<Int> {
  * A streak is counted from today when today is logged, and from yesterday when it is not - the day
  * is not over yet, so yesterday's run is still alive and should not read as broken at breakfast.
  * A gap of two days is the point at which it has genuinely lapsed.
+ *
+ * [isPaused] marks the days of a trip. Such a day without an entry is stepped over: it neither ends
+ * the streak nor adds to it. A trip day that was logged counts like any other.
  */
-fun loggingStreakDays(loggedDates: Collection<LocalDate>, today: LocalDate): Int {
+fun loggingStreakDays(
+    loggedDates: Collection<LocalDate>,
+    today: LocalDate,
+    isPaused: (LocalDate) -> Boolean = { false },
+): Int {
     if (loggedDates.isEmpty()) return 0
     val logged = loggedDates.asSequence().filter { !it.isAfter(today) }.toHashSet()
     if (logged.isEmpty()) return 0
-    var cursor = when {
-        today in logged -> today
-        today.minusDays(1) in logged -> today.minusDays(1)
-        else -> return 0
-    }
+    val earliest = logged.min()
+    var cursor = if (today in logged || isPaused(today)) today else today.minusDays(1)
     var streak = 0
-    while (cursor in logged) {
-        streak += 1
+    while (!cursor.isBefore(earliest)) {
+        if (cursor in logged) streak += 1 else if (!isPaused(cursor)) break
         cursor = cursor.minusDays(1)
     }
     return streak
@@ -125,14 +129,22 @@ fun loggingStreakDays(loggedDates: Collection<LocalDate>, today: LocalDate): Int
  * is the number to beat after a streak lapses: a broken streak of 3 reads as a fresh start, but
  * "longest: 41 days" says what the user has already shown they can do. Dates after [today] are
  * ignored, as they are for the current streak, so the longest run can never be smaller than it.
+ * [isPaused] days are stepped over here as well.
  */
-fun longestLoggingStreakDays(loggedDates: Collection<LocalDate>, today: LocalDate): Int {
+fun longestLoggingStreakDays(
+    loggedDates: Collection<LocalDate>,
+    today: LocalDate,
+    isPaused: (LocalDate) -> Boolean = { false },
+): Int {
     val days = loggedDates.asSequence().filter { !it.isAfter(today) }.distinct().sorted().toList()
     if (days.isEmpty()) return 0
     var longest = 1
     var run = 1
     for (i in 1 until days.size) {
-        run = if (days[i - 1].plusDays(1) == days[i]) run + 1 else 1
+        val unbroken = generateSequence(days[i - 1].plusDays(1)) { it.plusDays(1) }
+            .takeWhile { it.isBefore(days[i]) }
+            .all(isPaused)
+        run = if (unbroken) run + 1 else 1
         if (run > longest) longest = run
     }
     return longest

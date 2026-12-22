@@ -56,22 +56,25 @@ class AssistantFoodProvider : ContentProvider() {
     }
     private suspend fun snapshot(app: NomiApplication): Bundle {
         val repository = app.container.repository
-        val date = LocalDate.now().toString()
+        val today = LocalDate.now()
+        val date = today.toString()
         val total = repository.dayTotals(date).first().caloriesKcal
-        val baseTarget = repository.currentPlan.first()?.calorieTargetKcal
+        val baseTarget = repository.planOn(today).first()?.calorieTargetKcal
         val preferences = repository.preferences.first()
-        val extra = if (preferences.adjustTargetFromActivity) runCatching {
+        val activityTarget = app.container.activityTarget
+        if (preferences.adjustTargetFromActivity) runCatching {
             val health = app.container.healthConnect
-            if (!health.grantedFeatures().readSteps) 0.0 else {
+            if (health.grantedFeatures().readSteps) {
                 val now = java.time.ZonedDateTime.now()
                 val activity = health.readActivity(now.toLocalDate().atStartOfDay(now.zone).toInstant(), now.toInstant(),
                     com.nomi.app.integration.health.HealthFeatures(readSteps = true))
                 val profile = repository.profile.first()
                 com.nomi.app.domain.StepCalorieEstimator.estimateFromAvailableData(activity.steps,
-                    repository.latestWeight.first()?.weightKg, profile?.startingWeightKg, profile?.heightCm)?.activeCaloriesKcal ?: 0.0
+                    repository.latestWeight.first()?.weightKg, profile?.startingWeightKg, profile?.heightCm)?.let { activityTarget.record(today, it.activeCaloriesKcal) }
             }
-        }.getOrDefault(0.0) else 0.0
-        val target = baseTarget?.plus(extra)
+        }
+        // Health Connect may refuse a background read; then this is what Nomi itself last showed.
+        val target = baseTarget?.plus(activityTarget.kcalOn(today, preferences.adjustTargetFromActivity))
         return Bundle().apply {
             putBoolean("ok", true); putString("date", date); putDouble("total_kcal", total)
             if (target != null) {

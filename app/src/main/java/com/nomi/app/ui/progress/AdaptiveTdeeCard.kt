@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nomi.app.domain.calculator.AdaptiveTdeeConfidence
 import com.nomi.app.domain.calculator.AdaptiveTdeeEstimate
+import com.nomi.app.domain.travel.TRIP_RECOVERY_DAYS
 import com.nomi.app.ui.components.NomiCard
 import com.nomi.app.ui.components.NomiShapes
 import com.nomi.app.ui.localization.nomiFormat
@@ -136,7 +137,18 @@ private fun InsufficientAdaptiveTdeeContent(
             accent = MaterialTheme.colorScheme.tertiary,
         )
     }
+    if (estimate.pausedForTrip) {
+        Text(
+            text = tripPauseText(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
+
+@Composable
+private fun tripPauseText(): String =
+    nomiFormat("Paused for your trip. Nomi keeps learning {0} days after it ends.", TRIP_RECOVERY_DAYS)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -334,6 +346,7 @@ private fun ReadyAdaptiveTdeeContent(
             )
             Text(
                 text = when {
+                    estimate.pausedForTrip -> tripPauseText()
                     estimate.daysUntilNextCheckIn > 0 ->
                         nomiFormat("Target is up to date · next check-in in {0}d", estimate.daysUntilNextCheckIn)
                     abs(estimate.suggestedDeltaKcal) < 20 ->

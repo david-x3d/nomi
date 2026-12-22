@@ -45,6 +45,7 @@ data class BackupPayloadV1(
     val savedMealItems: List<BackupSavedMealItemV1>,
     val weightEntries: List<BackupWeightEntryV1>,
     val aiUsageEvents: List<BackupAiUsageEventV1> = emptyList(),
+    val trips: List<BackupTripV1> = emptyList(),
 )
 
 /** Kept for strict V1 decoding. Imports ignore this field and new exports use BARS. */
@@ -202,6 +203,19 @@ data class BackupFoodV1(
     val isUserCreated: Boolean,
     val isEstimated: Boolean,
     val lastVerifiedAtEpochMillis: Long? = null,
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long,
+    val country: String? = null,
+)
+
+@Serializable
+data class BackupTripV1(
+    val id: Long,
+    val name: String,
+    val startDate: String,
+    val endDate: String,
+    val country: String,
+    val goalMode: String,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 )

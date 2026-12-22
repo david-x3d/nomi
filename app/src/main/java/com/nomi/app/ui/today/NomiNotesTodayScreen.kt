@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Luggage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -92,6 +93,7 @@ import com.nomi.app.ui.feedback.nomiPress
 import com.nomi.app.ui.feedback.rememberNomiHaptics
 import com.nomi.app.ui.feedback.rememberNomiPressFeedback
 import com.nomi.app.ui.localization.nomiLocale
+import com.nomi.app.ui.localization.nomiFormat
 import com.nomi.app.ui.localization.nomiString
 import com.nomi.app.ui.logging.FoodLoggingUiState
 import com.nomi.app.ui.theme.NomiTheme
@@ -140,6 +142,7 @@ internal fun NomiNotesTodayScreen(
     onConfirmPhotoDescription: () -> Unit = {},
     aiSetupNeeded: Boolean = false,
     onOpenAiSettings: () -> Unit = {},
+    onOpenTrip: (Long) -> Unit = {},
     pendingFoodLogs: List<PendingFoodLogEntity> = emptyList(),
     pendingSources: Map<Long, List<String>> = emptyMap(),
     isOnline: Boolean = true,
@@ -546,6 +549,10 @@ internal fun NomiNotesTodayScreen(
                     }
                 }
 
+                state.trip?.let { trip ->
+                    item(key = "trip") { TripNote(trip, onClick = { onOpenTrip(trip.id) }) }
+                }
+
                 when (layout) {
                     TodayLayout.DASHBOARD -> item(key = "dashboard") { TodayDashboard(state, openGoals) }
                     TodayLayout.JOURNAL -> if (!capture.isActive) {
@@ -931,6 +938,38 @@ private fun AiSetupNote(onOpenAiSettings: () -> Unit) {
             // Filled, not tonal: a tonal button is the colour of the note it sits on.
             Button(onClick = onOpenAiSettings) {
                 Text(nomiString("Set up"), maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Says why the day's target may differ from the plan, and leads to the trip. */
+@Composable
+private fun TripNote(trip: TodayTrip, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        border = hairlineOnPitchBlack(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Luggage, contentDescription = null)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(text = trip.name, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = nomiFormat("Day {0} of {1}", trip.day, trip.totalDays) + " · " +
+                        nomiString(if (trip.holdsWeight) "Holding your weight" else "Normal target"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }

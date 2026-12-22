@@ -1,6 +1,9 @@
 package com.nomi.app.data.backup
 
 import com.nomi.app.data.preferences.ReminderSetting
+import com.nomi.app.domain.travel.COUNTRY_CODES
+import com.nomi.app.domain.travel.MAX_TRIP_NAME_CHARS
+import com.nomi.app.domain.travel.TripGoal
 import java.net.URI
 import java.time.LocalDate
 import java.time.LocalTime
@@ -82,6 +85,7 @@ object BackupValidator {
             p.savedMeals.size,
             p.savedMealItems.size,
             p.weightEntries.size,
+            p.trips.size,
             if (p.userProfile == null) 0 else 1,
         ).sum()
         if (totalRows > MAX_TOTAL_ROWS) issue("payload", "contains too many rows ($totalRows)")
@@ -104,6 +108,7 @@ object BackupValidator {
         validateUniqueIds("payload.foodLogs", p.foodLogs.map { it.id }, issues)
         validateUniqueIds("payload.savedMeals", p.savedMeals.map { it.id }, issues)
         validateUniqueIds("payload.savedMealItems", p.savedMealItems.map { it.id }, issues)
+        validateUniqueIds("payload.trips", p.trips.map { it.id }, issues)
         validateUniqueIds("payload.weightEntries", p.weightEntries.map { it.id }, issues)
 
         val profile = p.userProfile
@@ -186,6 +191,7 @@ object BackupValidator {
             validateText(row.canonicalName, "$path.canonicalName", issues)
             validateText(row.normalizedName, "$path.normalizedName", issues)
             validateText(row.brand, "$path.brand", issues)
+            validateText(row.country, "$path.country", issues, max = 2)
             validateText(row.barcode, "$path.barcode", issues, max = 128)
             validateNutrition(row.nutritionPer100g, "$path.nutritionPer100g", issues)
             row.nutritionSourceId?.let {
@@ -320,6 +326,17 @@ object BackupValidator {
             validateText(row.note, "$path.note", issues, max = MAX_NOTE)
             validateText(row.source, "$path.source", issues, max = 100)
             validateText(row.externalId, "$path.externalId", issues)
+            timestamps(row.createdAtEpochMillis, row.updatedAtEpochMillis, path, issues)
+        }
+
+        p.trips.forEachIndexed { index, row ->
+            val path = "payload.trips[$index]"
+            validateText(row.name, "$path.name", issues, required = true, max = MAX_TRIP_NAME_CHARS)
+            val start = date(row.startDate, "$path.startDate", issues)
+            val end = date(row.endDate, "$path.endDate", issues)
+            if (start != null && end != null && end < start) issue("$path.endDate", "is before the start")
+            if (row.country !in COUNTRY_CODES) issue("$path.country", "is not a country code")
+            if (TripGoal.entries.none { it.name == row.goalMode }) issue("$path.goalMode", "is unknown")
             timestamps(row.createdAtEpochMillis, row.updatedAtEpochMillis, path, issues)
         }
 

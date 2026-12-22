@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Luggage
 import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
@@ -85,6 +86,7 @@ fun SettingsScreen(
     onNutrition: () -> Unit,
     onMicronutrients: () -> Unit,
     onAi: () -> Unit,
+    onTrips: () -> Unit,
     onHealthConnect: () -> Unit,
     onReminderChanged: (Int, Boolean) -> Unit,
     onReminderTimeChanged: (index: Int, hour: Int, minute: Int) -> Unit,
@@ -147,6 +149,16 @@ fun SettingsScreen(
                     },
                     onClick = onMicronutrients,
                     iconColor = MaterialTheme.colorScheme.secondary,
+                )
+                },
+                {
+                SettingsLink(
+                    icon = { Icon(Icons.Default.Luggage, contentDescription = null) },
+                    title = nomiString("Vacation mode"),
+                    supporting = state.activeTripName
+                        ?: nomiString("Keep your streak and hold your weight while you're away"),
+                    onClick = onTrips,
+                    iconColor = MaterialTheme.colorScheme.primary,
                 )
                 },
             ))

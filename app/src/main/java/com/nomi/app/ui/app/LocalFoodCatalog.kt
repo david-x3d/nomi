@@ -45,6 +45,9 @@ internal data class PartialCatalogResolution(
  * food eaten every week is matched in memory, and the database is only asked for the rest.
  * Supports per-item partial resolution (resolving known foods locally while researching only
  * unknown ones), verified per-piece/serving weights, and verified per-100 ml liquids.
+ *
+ * `tripCountry` is null at home. On a trip it keeps the two countries' versions of a product apart:
+ * the same name can mean a different recipe there.
  */
 internal class LocalFoodCatalog(
     private val repository: NomiRepository,
@@ -70,22 +73,22 @@ internal class LocalFoodCatalog(
     }
 
     /** Reuses exact local catalog matches when every item in the meal is already known. */
-    suspend fun cachedAnalysis(intent: ParsedFoodIntent): FoodAnalysis? =
-        resolvePartial(intent).toCompleteAnalysisOrNull()
+    suspend fun cachedAnalysis(intent: ParsedFoodIntent, tripCountry: String?): FoodAnalysis? =
+        resolvePartial(intent, tripCountry).toCompleteAnalysisOrNull()
 
     /**
      * Resolves every known item from local trusted caches (mass catalog, verified serving weights,
      * and per-100 ml liquid cache) while returning only truly unknown item indices for AI research.
      */
-    suspend fun resolvePartial(intent: ParsedFoodIntent): PartialCatalogResolution {
-        val reconciled = UserQuantityResolver.reconcileIntent(intent, Locale.getDefault().country)
+    suspend fun resolvePartial(intent: ParsedFoodIntent, tripCountry: String?): PartialCatalogResolution {
+        val reconciled = UserQuantityResolver.reconcileIntent(intent, tripCountry ?: Locale.getDefault().country)
         if (reconciled.items.isEmpty()) {
             return PartialCatalogResolution(reconciled, emptyMap(), emptyList())
         }
         val resolved = linkedMapOf<Int, AnalyzedFoodItem>()
         val unresolved = mutableListOf<Int>()
         reconciled.items.forEachIndexed { index, requested ->
-            val hit = resolveItemOrNull(requested)
+            val hit = resolveItemOrNull(requested, tripCountry)
             if (hit != null) {
                 resolved[index] = hit
             } else {
@@ -95,7 +98,7 @@ internal class LocalFoodCatalog(
         return PartialCatalogResolution(reconciled, resolved, unresolved)
     }
 
-    private suspend fun resolveItemOrNull(requested: ParsedFoodItem): AnalyzedFoodItem? {
+    private suspend fun resolveItemOrNull(requested: ParsedFoodItem, tripCountry: String?): AnalyzedFoodItem? {
         val quantity = requested.quantity ?: return null
         val unit = requested.unit?.takeIf(String::isNotBlank) ?: return null
         val normalizedName = requested.name.trim()
@@ -106,7 +109,7 @@ internal class LocalFoodCatalog(
 
         // 1) Volume-based requests (ml, cl, dl, l, tbsp, tsp) check the verified per-100ml cache first.
         if (normalizedUnit in VOLUME_CACHE_UNITS || requested.resolvedVolumeMl != null) {
-            val liquidKey = liquidCacheKey(normalizedName, normalizedBrand)
+            val liquidKey = liquidCacheKey(normalizedName, normalizedBrand, tripCountry)
             val cachedLiquid = repository.cachedFoodResearch(liquidKey)?.items?.singleOrNull()
             if (cachedLiquid != null && !cachedLiquid.isEstimate) {
                 val scaledLiquid = runCatching {
@@ -127,8 +130,9 @@ internal class LocalFoodCatalog(
         // 2) Mass & counted-serving requests check the local trusted food catalog.
         val food = recentFoods().firstOrNull {
             it.normalizedName == normalizedName &&
-                it.brand?.trim()?.lowercase(Locale.ROOT) == normalizedBrand
-        } ?: repository.foodByIdentity(normalizedName, normalizedBrand) ?: return null
+                it.brand?.trim()?.lowercase(Locale.ROOT) == normalizedBrand &&
+                it.isFoundIn(tripCountry)
+        } ?: repository.foodByIdentity(normalizedName, normalizedBrand, tripCountry) ?: return null
         if (!food.isTrustedForNutritionReuse()) return null
 
         var gramsEquivalent = requested.gramsEquivalent
@@ -151,7 +155,7 @@ internal class LocalFoodCatalog(
     }
 
     /** Files a manual entry so the same food can be picked from the library next time. */
-    suspend fun cache(log: FoodLogEntity): Long? = cache(
+    suspend fun cache(log: FoodLogEntity, tripCountry: String?): Long? = cache(
         AnalyzedFoodItem(
             name = log.displayNameSnapshot,
             brand = log.brandSnapshot,
@@ -172,13 +176,14 @@ internal class LocalFoodCatalog(
             sourceUrl = log.sourceSnapshot.url,
             isEstimate = log.isEstimated,
         ),
+        tripCountry = tripCountry,
     )
 
     /**
      * Adds [item] to the catalogue as per-100 g values (plus any verified piece/serving weight),
      * or caches a verified per-100 ml liquid for fast reuse across arbitrary ml amounts.
      */
-    suspend fun cache(item: AnalyzedFoodItem, barcode: String? = null): Long? {
+    suspend fun cache(item: AnalyzedFoodItem, tripCountry: String?, barcode: String? = null): Long? {
         val normalized = item.name.trim().lowercase(Locale.ROOT).replace(LOCAL_CATALOG_WHITESPACE, " ")
         val normalizedBrand = item.brand?.trim()?.lowercase(Locale.ROOT)
 
@@ -211,7 +216,7 @@ internal class LocalFoodCatalog(
             )
             runCatching {
                 repository.cacheFoodResearch(
-                    key = liquidCacheKey(normalized, normalizedBrand),
+                    key = liquidCacheKey(normalized, normalizedBrand, tripCountry),
                     analysis = FoodAnalysis(items = listOf(per100Liquid), overallConfidence = item.confidence),
                 )
             }
@@ -222,9 +227,10 @@ internal class LocalFoodCatalog(
         val existing = barcode?.let { repository.foodByBarcode(it) }
             ?: recentFoods().firstOrNull {
                 it.normalizedName == normalized &&
-                    it.brand?.trim()?.lowercase(Locale.ROOT) == normalizedBrand
+                    it.brand?.trim()?.lowercase(Locale.ROOT) == normalizedBrand &&
+                    it.isFoundIn(tripCountry)
             }
-            ?: repository.foodByIdentity(normalized, normalizedBrand)
+            ?: repository.foodByIdentity(normalized, normalizedBrand, tripCountry)
         val factor = 100.0 / grams
         val now = System.currentTimeMillis()
         val nutritionPer100 = NutritionValues(
@@ -266,6 +272,7 @@ internal class LocalFoodCatalog(
                     lastVerifiedAtEpochMillis = now.takeUnless { item.isEstimate },
                     createdAtEpochMillis = now,
                     updatedAtEpochMillis = now,
+                    country = tripCountry,
                 ),
             )
         }
@@ -299,14 +306,17 @@ internal class LocalFoodCatalog(
         return foodId
     }
 
-    private fun liquidCacheKey(normalizedName: String, normalizedBrand: String?): FoodAnalysisCacheKey =
+    private fun liquidCacheKey(normalizedName: String, normalizedBrand: String?, tripCountry: String?): FoodAnalysisCacheKey =
         FoodAnalysisCacheKey.create(
             input = "liquid:v1|$normalizedName|${normalizedBrand.orEmpty()}",
-            localeCountry = Locale.getDefault().country,
+            localeCountry = tripCountry ?: Locale.getDefault().country,
             interpretationProviderIdentity = "local-liquid",
             researchProviderIdentity = "local-liquid",
         )
 }
+
+/** What the user typed in by hand is theirs wherever they are; everything else belongs to one country. */
+private fun FoodEntity.isFoundIn(tripCountry: String?): Boolean = isUserCreated || country == tripCountry
 
 private val LOCAL_CATALOG_WHITESPACE = Regex("\\s+")
 private val VOLUME_CACHE_UNITS = setOf("ml", "cl", "dl", "l", "tbsp", "tsp", "fl oz")

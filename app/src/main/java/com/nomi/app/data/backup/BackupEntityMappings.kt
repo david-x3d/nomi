@@ -12,6 +12,7 @@ import com.nomi.app.data.local.entity.NutritionSourceSnapshot
 import com.nomi.app.data.local.entity.NutritionValues
 import com.nomi.app.data.local.entity.SavedMealEntity
 import com.nomi.app.data.local.entity.SavedMealItemEntity
+import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
 import com.nomi.app.data.preferences.AppPreferences
@@ -196,6 +197,18 @@ internal fun BackupFoodV1.toEntity(): FoodEntity = FoodEntity(
     isUserCreated = isUserCreated,
     isEstimated = isEstimated,
     lastVerifiedAtEpochMillis = lastVerifiedAtEpochMillis,
+    createdAtEpochMillis = createdAtEpochMillis,
+    updatedAtEpochMillis = updatedAtEpochMillis,
+    country = country,
+)
+
+internal fun BackupTripV1.toEntity(): TripEntity = TripEntity(
+    id = id,
+    name = name,
+    startDate = startDate,
+    endDate = endDate,
+    country = country,
+    goalMode = goalMode,
     createdAtEpochMillis = createdAtEpochMillis,
     updatedAtEpochMillis = updatedAtEpochMillis,
 )

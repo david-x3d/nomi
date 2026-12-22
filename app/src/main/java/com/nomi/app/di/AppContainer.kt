@@ -28,6 +28,7 @@ class AppContainer(context: Context) {
     val database: NomiDatabase by lazy { NomiDatabase.getInstance(appContext) }
     val preferencesStore by lazy { DataStoreAppPreferencesStore(appContext) }
     val repository: NomiRepository by lazy { NomiRepository(database, preferencesStore) }
+    val activityTarget by lazy { com.nomi.app.integration.health.ActivityTargetStore(appContext) }
     val usageRecorder: AiUsageRecorder by lazy { AiUsageRecorder(repository) }
     val secretStore: SecureSecretStore by lazy { AndroidKeystoreSecureSecretStore(appContext) }
     val healthConnect: HealthConnectManager by lazy { HealthConnectManager(appContext) }

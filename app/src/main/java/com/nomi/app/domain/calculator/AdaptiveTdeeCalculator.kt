@@ -1,6 +1,7 @@
 package com.nomi.app.domain.calculator
 
 import com.nomi.app.data.local.entity.NutritionPlanEntity
+import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
 import com.nomi.app.data.local.model.DailyNutritionTotals
@@ -10,8 +11,10 @@ import com.nomi.app.domain.EnergySex
 import com.nomi.app.domain.GoalType
 import com.nomi.app.domain.MacroCalculator
 import com.nomi.app.domain.MacroTargets
+import com.nomi.app.domain.travel.isOutsideRoutine
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.SortedMap
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -32,6 +35,8 @@ sealed interface AdaptiveTdeeEstimate {
         val spanDays: Int,
         val requiredSpanDays: Int,
         val baselineMaintenanceKcal: Int?,
+        /** Today belongs to a trip or the days after one, so nothing new is being learned. */
+        val pausedForTrip: Boolean = false,
     ) : AdaptiveTdeeEstimate
 
     data class Ready(
@@ -53,6 +58,7 @@ sealed interface AdaptiveTdeeEstimate {
         val checkInAvailable: Boolean,
         val daysUntilNextCheckIn: Int,
         val lastCheckInDate: LocalDate?,
+        val pausedForTrip: Boolean = false,
     ) : AdaptiveTdeeEstimate
 }
 
@@ -62,6 +68,10 @@ sealed interface AdaptiveTdeeEstimate {
  * Uses an exponentially weighted moving average (EWMA) over weigh-ins in the last 28 days to damp
  * daily water/sodium noise, compares actual trend weight change against average logged intake, and
  * proposes gentle weekly calorie adjustments bounded by Nomi's safety floors.
+ *
+ * A trip and the days after it are left out as if they had not happened. The window reaches further
+ * back to make up for them, and the weight trend is measured separately on each side of the gap, so
+ * weight that changed on the trip is never read as a change in expenditure.
  */
 object AdaptiveTdeeCalculator {
     const val WINDOW_DAYS = 28L
@@ -70,11 +80,24 @@ object AdaptiveTdeeCalculator {
     const val REQUIRED_SPAN_DAYS = 10
     const val CHECK_IN_CADENCE_DAYS = 7L
 
+    /** How far back the window may reach when trips take days out of it. */
+    private const val MAX_WINDOW_DAYS = 60L
     private const val EWMA_ALPHA = 0.22
     private const val MAX_WEEKLY_ADJUSTMENT_KCAL = 150
     private const val MIN_MEANINGFUL_DELTA_KCAL = 20
     private const val MIN_PLAUSIBLE_DAILY_INTAKE_KCAL = 400.0
     private const val MAX_TDEE_DRIFT_FRACTION = 0.35
+
+    /** The first day to load: [WINDOW_DAYS] ordinary days back, trips not counted. */
+    fun windowStart(today: LocalDate, trips: List<TripEntity> = emptyList()): LocalDate {
+        var routineDays = 0L
+        for (back in 0 until MAX_WINDOW_DAYS) {
+            val day = today.minusDays(back)
+            if (!trips.isOutsideRoutine(day)) routineDays += 1
+            if (routineDays == WINDOW_DAYS) return day
+        }
+        return today.minusDays(MAX_WINDOW_DAYS - 1)
+    }
 
     fun evaluate(
         today: LocalDate,
@@ -83,15 +106,18 @@ object AdaptiveTdeeCalculator {
         weights: List<WeightEntryEntity>,
         nutrition: List<DailyNutritionTotals>,
         preferences: AdaptiveTdeePreferences,
+        trips: List<TripEntity> = emptyList(),
     ): AdaptiveTdeeEstimate {
         val baselineMaintenance = plan?.maintenanceKcal?.roundToInt()
-        val windowStart = today.minusDays(WINDOW_DAYS - 1)
+        val windowStart = windowStart(today, trips)
+        val pausedForTrip = trips.isOutsideRoutine(today)
 
         // Collapse multiple weigh-ins on the same day to the latest reading for that date.
         val dailyWeights = weights
             .mapNotNull { entry ->
                 val date = runCatching { LocalDate.parse(entry.localDate) }.getOrNull() ?: return@mapNotNull null
                 if (date.isBefore(windowStart) || date.isAfter(today)) return@mapNotNull null
+                if (trips.isOutsideRoutine(date)) return@mapNotNull null
                 date to entry
             }
             .groupBy({ it.first }, { it.second })
@@ -103,16 +129,14 @@ object AdaptiveTdeeCalculator {
             .mapNotNull { day ->
                 val date = runCatching { LocalDate.parse(day.localDate) }.getOrNull() ?: return@mapNotNull null
                 if (date.isBefore(windowStart) || !date.isBefore(today)) return@mapNotNull null
+                if (trips.isOutsideRoutine(date)) return@mapNotNull null
                 if (day.caloriesKcal < MIN_PLAUSIBLE_DAILY_INTAKE_KCAL) return@mapNotNull null
                 date to day.caloriesKcal
             }
             .sortedBy { it.first }
 
-        val spanDays = if (dailyWeights.size >= 2) {
-            ChronoUnit.DAYS.between(dailyWeights.firstKey(), dailyWeights.lastKey()).toInt()
-        } else {
-            0
-        }
+        val segments = weightSegments(dailyWeights, trips)
+        val spanDays = segments.sumOf(WeightSegment::spanDays)
 
         if (profile == null ||
             plan == null ||
@@ -128,42 +152,18 @@ object AdaptiveTdeeCalculator {
                 spanDays = spanDays,
                 requiredSpanDays = REQUIRED_SPAN_DAYS,
                 baselineMaintenanceKcal = baselineMaintenance,
+                pausedForTrip = pausedForTrip,
             )
         }
 
-        // Compute time-aware EWMA trend weights at both endpoints so a single water-retention
-        // spike on the first weigh-in cannot skew the start weight, and irregular gaps between
-        // weigh-ins decay proportionally to elapsed days.
-        val weightDates = dailyWeights.keys.toList()
-        var forwardEwma = dailyWeights.getValue(weightDates.first())
-        for (index in 1 until weightDates.size) {
-            val deltaDays = ChronoUnit.DAYS.between(weightDates[index - 1], weightDates[index])
-                .coerceAtLeast(1L)
-                .toDouble()
-            val alpha = 1.0 - (1.0 - EWMA_ALPHA).pow(deltaDays)
-            val reading = dailyWeights.getValue(weightDates[index])
-            forwardEwma = alpha * reading + (1.0 - alpha) * forwardEwma
-        }
-        val trendEndKg = forwardEwma
-
-        var backwardEwma = dailyWeights.getValue(weightDates.last())
-        for (index in weightDates.lastIndex - 1 downTo 0) {
-            val deltaDays = ChronoUnit.DAYS.between(weightDates[index], weightDates[index + 1])
-                .coerceAtLeast(1L)
-                .toDouble()
-            val alpha = 1.0 - (1.0 - EWMA_ALPHA).pow(deltaDays)
-            val reading = dailyWeights.getValue(weightDates[index])
-            backwardEwma = alpha * reading + (1.0 - alpha) * backwardEwma
-        }
-        val trendStartKg = backwardEwma
+        val trendStartKg = segments.first().startKg
+        val trendEndKg = segments.last().endKg
 
         // Prefer intake days aligned to the observed weight span so calories and weight change
         // describe the same period; fall back to the full 28-day window if the span has too few
         // logged days.
-        val firstWeightDate = weightDates.first()
-        val lastWeightDate = weightDates.last()
         val spanAlignedNutrition = completeNutrition.filter { (date, _) ->
-            !date.isBefore(firstWeightDate) && !date.isAfter(lastWeightDate)
+            segments.any { date in it.firstDate..it.lastDate }
         }
         val intakeSample = if (spanAlignedNutrition.size >= REQUIRED_LOGGED_DAYS) {
             spanAlignedNutrition
@@ -172,7 +172,7 @@ object AdaptiveTdeeCalculator {
         }
 
         val averageIntake = intakeSample.map { it.second }.average()
-        val weightDeltaKg = trendEndKg - trendStartKg
+        val weightDeltaKg = segments.sumOf { it.endKg - it.startKg }
         val dailyEnergyImbalanceKcal = (weightDeltaKg * EnergyCalculator.KCAL_PER_KILOGRAM) / spanDays.toDouble()
         val rawEstimatedTdee = averageIntake - dailyEnergyImbalanceKcal
 
@@ -203,7 +203,7 @@ object AdaptiveTdeeCalculator {
         val suggestedTargetKcal = roundToTen((currentTargetKcal + clampedDelta).coerceAtLeast(safetyFloor))
         val suggestedDeltaKcal = suggestedTargetKcal - currentTargetKcal
 
-        val latestWeightKg = dailyWeights.getValue(weightDates.last())
+        val latestWeightKg = dailyWeights.getValue(dailyWeights.lastKey())
         val suggestedMacros = MacroCalculator.calculate(
             weightKg = latestWeightKg,
             goalType = goalType,
@@ -231,6 +231,7 @@ object AdaptiveTdeeCalculator {
         }
 
         val checkInAvailable = preferences.enabled &&
+            !pausedForTrip &&
             daysUntilNext == 0 &&
             abs(suggestedDeltaKcal) >= MIN_MEANINGFUL_DELTA_KCAL
 
@@ -253,8 +254,55 @@ object AdaptiveTdeeCalculator {
             checkInAvailable = checkInAvailable,
             daysUntilNextCheckIn = daysUntilNext,
             lastCheckInDate = lastCheckInDate,
+            pausedForTrip = pausedForTrip,
         )
     }
+
+    /** One unbroken stretch of ordinary days with its own smoothed weight at both ends. */
+    private data class WeightSegment(
+        val firstDate: LocalDate,
+        val lastDate: LocalDate,
+        val startKg: Double,
+        val endKg: Double,
+    ) {
+        val spanDays: Int get() = ChronoUnit.DAYS.between(firstDate, lastDate).toInt()
+    }
+
+    /** Splits [weights] wherever a trip lies between two weigh-ins. A lone weigh-in shows no trend. */
+    private fun weightSegments(
+        weights: SortedMap<LocalDate, Double>,
+        trips: List<TripEntity>,
+    ): List<WeightSegment> {
+        val runs = mutableListOf<MutableList<Pair<LocalDate, Double>>>()
+        weights.forEach { (date, kilograms) ->
+            val previous = runs.lastOrNull()?.last()?.first
+            val interrupted = previous != null &&
+                generateSequence(previous.plusDays(1)) { it.plusDays(1) }
+                    .takeWhile { it.isBefore(date) }
+                    .any { trips.isOutsideRoutine(it) }
+            if (previous == null || interrupted) runs += mutableListOf(date to kilograms)
+            else runs.last() += date to kilograms
+        }
+        return runs.filter { it.size >= 2 }.map { run ->
+            WeightSegment(
+                firstDate = run.first().first,
+                lastDate = run.last().first,
+                startKg = smoothedTowardsEnd(run.asReversed()),
+                endKg = smoothedTowardsEnd(run),
+            )
+        }
+    }
+
+    /**
+     * Time-aware EWMA over [readings] in the order given, so a single water-retention spike cannot
+     * decide an endpoint and irregular gaps decay in proportion to the days they span.
+     */
+    private fun smoothedTowardsEnd(readings: List<Pair<LocalDate, Double>>): Double =
+        readings.zipWithNext().fold(readings.first().second) { trend, (from, to) ->
+            val gapDays = abs(ChronoUnit.DAYS.between(from.first, to.first)).coerceAtLeast(1L).toDouble()
+            val alpha = 1.0 - (1.0 - EWMA_ALPHA).pow(gapDays)
+            alpha * to.second + (1.0 - alpha) * trend
+        }
 
     private fun roundToTen(value: Double): Int = ((value / 10.0).roundToInt() * 10)
 }

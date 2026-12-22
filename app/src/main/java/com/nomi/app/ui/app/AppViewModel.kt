@@ -14,6 +14,7 @@ import com.nomi.app.data.local.entity.FoodEntity
 import com.nomi.app.data.local.entity.FoodLogEntity
 import com.nomi.app.data.local.entity.NutritionPlanEntity
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
+import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
 import com.nomi.app.data.local.model.FavoriteFoodWithCatalog
@@ -37,6 +38,9 @@ import com.nomi.app.di.AppContainer
 import com.nomi.app.domain.StepCalorieEstimate
 import com.nomi.app.domain.StepCalorieEstimator
 import com.nomi.app.domain.calculator.AdaptiveTdeeCalculator
+import com.nomi.app.domain.travel.TripProblem
+import com.nomi.app.domain.travel.activeOn
+import com.nomi.app.domain.travel.foodCountryOn
 import com.nomi.app.domain.calculator.AdaptiveTdeeEstimate
 import com.nomi.app.domain.model.NutritionPlan
 import com.nomi.app.domain.model.OnboardingDraft
@@ -170,6 +174,13 @@ class AppViewModel(
         AiProviderAccess(container, preferences, debug, viewModelScope)
     private val foodCatalog = LocalFoodCatalog(repository) { recentFoodsSnapshot }
 
+    /** Loaded eagerly: the country of a lookup has to be known before the first meal is typed. */
+    val trips: StateFlow<List<TripEntity>> = repository.trips.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        emptyList(),
+    )
+
     val startState: StateFlow<AppStartState> = repository.profile
         .map { profile ->
             if (profile?.onboardingCompleted == true) AppStartState.Main
@@ -266,6 +277,7 @@ class AppViewModel(
         emitEvent = mutableEvents::emit,
         recentFoodAnalysisCache = container.recentFoodAnalysisCache,
         usage = container.usageRecorder,
+        countryOn = { date -> trips.value.foodCountryOn(date, Locale.getDefault().country) },
     )
     private val recentlySavedInputs: Flow<Map<String, String>> = combine(
         logging.recentlySavedInputs,
@@ -338,15 +350,16 @@ class AppViewModel(
     private val loggedTodayState: Flow<TodayUiState> = combine(
         selectedDate.flatMapLatest { repository.dayLogs(it.toString()) }
             .onEach { dayLogSnapshot = it },
-        repository.currentPlan,
-        selectedDate,
+        selectedDate.flatMapLatest(repository::planOn),
+        combine(selectedDate, trips) { date, trips -> date to trips.activeOn(date) },
         micronutrientPreferences,
         recentlySavedInputs,
-    ) { logs, plan, date, micronutrients, freshInputs ->
+    ) { logs, plan, (date, trip), micronutrients, freshInputs ->
         mapToday(
             date, logs, plan, micronutrients, freshInputs,
             language = currentLanguage(),
             fallbackZone = zoneId,
+            trip = trip,
         )
     }
 
@@ -394,7 +407,10 @@ class AppViewModel(
         historyQuery,
         historyDate,
         repository.currentPlan,
-    ) { logs, query, date, plan -> mapHistory(logs, query, date, plan, currentLanguage(), zoneId) }
+        trips,
+    ) { logs, query, date, plan, trips ->
+        mapHistory(logs, query, date, plan, currentLanguage(), zoneId, trips)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
 
@@ -440,8 +456,8 @@ class AppViewModel(
             emptyList(),
         )
 
-    private val adaptiveTdeeEstimate: Flow<AdaptiveTdeeEstimate> = currentDay.flatMapLatest { day ->
-        val windowStart = day.minusDays(AdaptiveTdeeCalculator.WINDOW_DAYS - 1)
+    private val adaptiveTdeeEstimate: Flow<AdaptiveTdeeEstimate> = combine(currentDay, trips, ::Pair).flatMapLatest { (day, trips) ->
+        val windowStart = AdaptiveTdeeCalculator.windowStart(day, trips)
         combine(
             repository.profile,
             repository.currentPlan,
@@ -456,6 +472,7 @@ class AppViewModel(
                 weights = weights,
                 nutrition = nutrition,
                 preferences = prefs.adaptiveTdee,
+                trips = trips,
             )
         }
     }.flowOn(Dispatchers.Default)
@@ -467,10 +484,11 @@ class AppViewModel(
             repository.weights(start.toString(), day.toString()),
             repository.nutritionHistory(start.toString(), day.toString()),
             repository.profile,
-            loggedDates,
+            combine(loggedDates, trips, ::Pair),
             adaptiveTdeeEstimate,
-        ) { weights, nutrition, profile, dates, adaptiveTdee ->
-            val currentStreak = loggingStreakDays(dates, day)
+        ) { weights, nutrition, profile, (dates, trips), adaptiveTdee ->
+            val isTripDay = { date: LocalDate -> trips.activeOn(date) != null }
+            val currentStreak = loggingStreakDays(dates, day, isTripDay)
             ProgressUiState(
                 range = range,
                 weights = weights.map { WeightPoint(LocalDate.parse(it.localDate), it.weightKg) },
@@ -490,7 +508,7 @@ class AppViewModel(
                 rangeStart = start,
                 streakDays = currentStreak,
                 longestStreakDays = maxOf(
-                    longestLoggingStreakDays(dates, day),
+                    longestLoggingStreakDays(dates, day, isTripDay),
                     currentStreak,
                 ),
                 adaptiveTdee = adaptiveTdee,
@@ -514,6 +532,9 @@ class AppViewModel(
     ) { prefs, plan, keys, health, stepEstimate ->
         mapSettings(prefs, plan, keys, health, stepEstimate, currentLanguage())
     }
+        .combine(combine(currentDay, trips) { day, trips -> trips.activeOn(day)?.name }) { state, trip ->
+            state.copy(activeTripName = trip)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     private var recentFoodsSnapshot: List<FoodEntity> = emptyList()
@@ -585,6 +606,11 @@ class AppViewModel(
             providers.refreshKeyPresence()
         }
         healthSync.observeFoodLog()
+        viewModelScope.launch {
+            stepCalorieEstimate.collect { estimate ->
+                estimate?.let { container.activityTarget.record(today, it.activeCaloriesKcal) }
+            }
+        }
         viewModelScope.launch {
             runCatching { container.reminderScheduler.reconcileFrom(repository.appPreferencesStore) }
         }
@@ -1062,6 +1088,37 @@ class AppViewModel(
             }.onFailure {
                 mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't copy that day.")))
             }
+        }
+    }
+
+    /** Stores the trip and reports what was wrong with it, or null once it is saved. */
+    fun saveTrip(trip: TripEntity, onResult: (TripProblem?) -> Unit) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            runCatching {
+                repository.saveTrip(
+                    trip.copy(
+                        createdAtEpochMillis = trip.createdAtEpochMillis.takeIf { it > 0 } ?: now,
+                        updatedAtEpochMillis = now,
+                    ),
+                )
+            }.onSuccess(onResult).onFailure {
+                mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't save that trip.")))
+            }
+        }
+    }
+
+    fun endTrip(id: Long) {
+        viewModelScope.launch {
+            runCatching { repository.endTrip(id, today) }
+                .onFailure { mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't save that trip."))) }
+        }
+    }
+
+    fun deleteTrip(id: Long) {
+        viewModelScope.launch {
+            runCatching { repository.deleteTrip(id) }
+                .onFailure { mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't delete that trip."))) }
         }
     }
 

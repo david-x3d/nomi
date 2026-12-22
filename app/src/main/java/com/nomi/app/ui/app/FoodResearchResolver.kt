@@ -30,12 +30,13 @@ internal class FoodResearchResolver(
     suspend fun resolveLocalOnly(
         text: String,
         key: FoodAnalysisCacheKey,
+        tripCountry: String?,
     ): FoodAnalysis? {
         recent.get(key)?.let { return cached("5-minute exact-input cache", it) }
         repository.cachedFoodResearch(key)?.let { return cached("21-day validated research cache", it) }
         val localIntent = LocalFoodIntentParser.parseOrNull(text)
             ?.let(catalog::withKnownSpellings) ?: return null
-        return catalog.cachedAnalysis(localIntent)?.let {
+        return catalog.cachedAnalysis(localIntent, tripCountry)?.let {
             usage?.recordLocalParse("FOOD_INTERPRETATION", "local-intent-parser")
             cached("per-100-g local food cache", it)
         }
@@ -44,12 +45,13 @@ internal class FoodResearchResolver(
         text: String,
         menuDishes: List<MenuDish>?,
         key: FoodAnalysisCacheKey,
+        tripCountry: String?,
         onResearch: () -> Unit,
         research: suspend (ParsedFoodIntent) -> FoodAnalysis,
     ): FoodAnalysis {
         // A scanned menu can supply a portion that isn't in the text. Never share it with
         // plain text entries, even if the dish names match exactly.
-        if (menuDishes != null) return resolveMeal(text, menuDishes, key, onResearch, research)
+        if (menuDishes != null) return resolveMeal(text, menuDishes, key, tripCountry, onResearch, research)
         return recent.getOrResolve(key, onHit = { cached("5-minute exact-input cache", it) }) {
             repository.cachedFoodResearch(key)?.let {
                 debug.recordRoute(
@@ -59,7 +61,7 @@ internal class FoodResearchResolver(
                 )
                 return@getOrResolve cached("21-day validated research cache", it)
             }
-            resolveMeal(text, null, key, onResearch, research)
+            resolveMeal(text, null, key, tripCountry, onResearch, research)
         }
     }
 
@@ -67,6 +69,7 @@ internal class FoodResearchResolver(
         text: String,
         menuDishes: List<MenuDish>?,
         key: FoodAnalysisCacheKey,
+        tripCountry: String?,
         onResearch: () -> Unit,
         research: suspend (ParsedFoodIntent) -> FoodAnalysis,
     ): FoodAnalysis {
@@ -78,7 +81,7 @@ internal class FoodResearchResolver(
         } catch (error: Exception) {
             throw FoodInterpretationException(error)
         }
-        val partial = catalog.resolvePartial(intent)
+        val partial = catalog.resolvePartial(intent, tripCountry)
         partial.toCompleteAnalysisOrNull()?.let { return cached("per-100-g local food cache", it) }
         onResearch()
         val analysis = if (partial.resolvedByIndex.isEmpty()) {
@@ -104,7 +107,7 @@ internal class FoodResearchResolver(
         analysis.items.forEachIndexed { index, item ->
             if (index in partial.resolvedByIndex) return@forEachIndexed
             try {
-                catalog.cache(item)
+                catalog.cache(item, tripCountry)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

@@ -38,6 +38,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import java.io.IOException
 import java.net.URI
+import com.nomi.app.domain.travel.countryNameInEnglish
 import java.util.Locale
 import kotlin.system.measureTimeMillis
 import kotlinx.coroutines.CancellationException
@@ -449,6 +450,7 @@ internal class ExaGeminiNutritionProvider(
     private val geminiConfig: AiProviderConfig,
     private val geminiCredential: () -> AiRuntimeCredential,
     private val localeCountryProvider: () -> String? = { Locale.getDefault().country },
+    private val tripCountry: String? = null,
     private val searchProgressSink: suspend (List<String>) -> Unit = {},
     private val debugSink: suspend (ExaGeminiDebugTrace) -> Unit = {},
     private val calorieBiasProvider: () -> CalorieEstimateBias = { CalorieEstimateBias.NONE },
@@ -456,9 +458,12 @@ internal class ExaGeminiNutritionProvider(
     private val fullPageTextProvider: () -> Boolean = { false },
 ) : NutritionResearchProvider {
 
+    /** A trip decides the market a food is looked up in; otherwise the phone's region does. */
+    private fun currentCountry(): String? = tripCountry ?: localeCountryProvider()
+
     override suspend fun researchNutrition(intent: ParsedFoodIntent): FoodAnalysis {
         val startedAt = System.currentTimeMillis()
-        val localeCountry = localeCountryProvider()
+        val localeCountry = currentCountry()
         val reconciledIntent = AiResponseValidator.validate(
             UserQuantityResolver.reconcileIntent(intent, localeCountry),
         ).withOneOfEachItemNamedWithoutAmount()
@@ -551,7 +556,7 @@ internal class ExaGeminiNutritionProvider(
             intent = passIntent,
             localeCountry = localeCountry,
             retryReasons = passFailureReasons.mapValues { it.value.reason },
-        )
+        ).inCountry(tripCountry)
         val includePageText = fullPageTextProvider()
         val searchQuery = searchQueries.joinToString(" || ")
         var searchLatency = 0L
@@ -797,6 +802,13 @@ internal fun nutritionSearchQueries(
         buildItemSearchQuery(item, localeCountry, retryReasons[index], singleItemOriginal = null)
     }
 }
+
+/**
+ * Names the country being travelled in, which is what finds the local recipe or menu of a product
+ * that is also sold at home. At home the queries stay exactly as they were.
+ */
+internal fun List<String>.inCountry(tripCountry: String?): List<String> =
+    if (tripCountry.isNullOrBlank()) this else map { "$it ${countryNameInEnglish(tripCountry)}" }
 
 private fun buildItemSearchQuery(
     item: ParsedFoodItem,

@@ -3,12 +3,19 @@ package com.nomi.app.ui.app
 import com.nomi.app.data.local.entity.FoodLogEntity
 import com.nomi.app.data.local.entity.NutritionPlanEntity
 import com.nomi.app.data.local.entity.NutritionValues
+import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.citedUrlList
 import com.nomi.app.data.preferences.MicronutrientPreferences
 import com.nomi.app.data.preferences.enabledMicronutrients
 import com.nomi.app.data.preferences.resolvedTarget
 import com.nomi.app.data.preferences.settingFor
 import com.nomi.app.domain.Micronutrient
+import com.nomi.app.domain.travel.TripGoal
+import com.nomi.app.domain.travel.activeOn
+import com.nomi.app.domain.travel.duringTrip
+import com.nomi.app.domain.travel.firstDay
+import com.nomi.app.domain.travel.goal
+import com.nomi.app.domain.travel.lastDay
 import com.nomi.app.ui.history.HistoryDay
 import com.nomi.app.ui.history.HistoryUiState
 import com.nomi.app.ui.localization.NomiLanguage
@@ -17,10 +24,12 @@ import com.nomi.app.ui.progress.ProgressRange
 import com.nomi.app.ui.today.MacroProgress
 import com.nomi.app.ui.today.MicronutrientProgress
 import com.nomi.app.ui.today.TodayFoodEntry
+import com.nomi.app.ui.today.TodayTrip
 import com.nomi.app.ui.today.TodayUiState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -44,6 +53,7 @@ internal fun mapToday(
     freshInputs: Map<String, String>,
     language: NomiLanguage,
     fallbackZone: ZoneId,
+    trip: TripEntity? = null,
 ): TodayUiState {
     val totals = logs.fold(NutritionValues()) { total, log -> total + log.nutritionSnapshot }
     return TodayUiState(
@@ -55,8 +65,17 @@ internal fun mapToday(
         fat = MacroProgress(totals.fatGrams, plan?.fatTargetGrams ?: 65.0),
         micronutrients = micronutrients.toProgress(logs, totals),
         entries = logs.toGroupedTodayEntries(language, fallbackZone, freshInputs),
+        trip = trip?.toTodayTrip(date),
     )
 }
+
+private fun TripEntity.toTodayTrip(date: LocalDate) = TodayTrip(
+    id = id,
+    name = name,
+    day = ChronoUnit.DAYS.between(firstDay, date).toInt() + 1,
+    totalDays = ChronoUnit.DAYS.between(firstDay, lastDay).toInt() + 1,
+    holdsWeight = goal == TripGoal.HOLD,
+)
 
 /**
  * Builds the day's micronutrient rows for the nutrients the user chose to track.
@@ -93,6 +112,7 @@ internal fun mapHistory(
     plan: NutritionPlanEntity?,
     language: NomiLanguage,
     fallbackZone: ZoneId,
+    trips: List<TripEntity> = emptyList(),
 ): HistoryUiState {
     val filtered = query.trim().lowercase(Locale.ROOT).let { normalized ->
         if (normalized.isBlank()) logs else logs.filter {
@@ -107,7 +127,7 @@ internal fun mapHistory(
             HistoryDay(
                 date = date,
                 calories = nutrition.caloriesKcal,
-                calorieTarget = plan?.calorieTargetKcal ?: 2_000.0,
+                calorieTarget = plan?.duringTrip(trips.activeOn(date))?.calorieTargetKcal ?: 2_000.0,
                 proteinGrams = nutrition.proteinGrams,
                 carbohydrateGrams = nutrition.carbohydrateGrams,
                 fatGrams = nutrition.fatGrams,

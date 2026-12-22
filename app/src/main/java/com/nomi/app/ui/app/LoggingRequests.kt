@@ -9,6 +9,8 @@ internal class LoggingRequest(
     val revision: Long,
     val destination: LogDestination,
     val replacedEntryId: Long?,
+    /** Where the food was eaten, when a trip was running on that day; null at home. */
+    val tripCountry: String? = null,
 ) {
     @Volatile
     var sourceUrls: List<String> = emptyList()
@@ -28,9 +30,13 @@ internal class LoggingRequests(private val scope: CoroutineScope) {
         private set
     private var job: Job? = null
 
-    fun begin(destination: LogDestination, replacedEntryId: Long?): LoggingRequest {
+    fun begin(
+        destination: LogDestination,
+        replacedEntryId: Long?,
+        tripCountry: String? = null,
+    ): LoggingRequest {
         cancel()
-        return LoggingRequest(revision, destination, replacedEntryId).also { current = it }
+        return LoggingRequest(revision, destination, replacedEntryId, tripCountry).also { current = it }
     }
 
     fun isCurrent(request: LoggingRequest): Boolean = current === request

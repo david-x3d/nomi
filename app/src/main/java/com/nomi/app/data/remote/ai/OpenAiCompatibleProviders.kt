@@ -31,6 +31,7 @@ import com.nomi.app.data.preferences.CalorieEstimateBias
 import com.nomi.app.domain.calculator.CalorieBiasAdjuster
 import java.net.URI
 import java.text.Normalizer
+import com.nomi.app.domain.travel.countryNameInEnglish
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -47,6 +48,7 @@ class OpenAiCompatibleProviders(
     private val visionConfig: AiProviderConfig,
     private val visionCredential: () -> AiRuntimeCredential,
     private val localeCountryProvider: () -> String? = { Locale.getDefault().country },
+    private val tripCountry: String? = null,
     private val calorieBiasProvider: () -> CalorieEstimateBias = { CalorieEstimateBias.NONE },
     private val nutritionDebugSink: suspend (NutritionScalingDebugTrace) -> Unit = {},
 ) : FoodParsingProvider,
@@ -57,6 +59,9 @@ class OpenAiCompatibleProviders(
     NutritionLabelProvider,
     VisionFoodProvider,
     MenuVisionProvider {
+
+    /** A trip decides the market a food is looked up in; otherwise the phone's region does. */
+    private fun currentCountry(): String? = tripCountry ?: localeCountryProvider()
 
     override suspend fun parseFood(text: String): ParsedFoodIntent {
         require(text.isNotBlank()) { "Enter what you ate first" }
@@ -73,7 +78,7 @@ class OpenAiCompatibleProviders(
         }
         AiResponseValidator.validate(providerIntent)
         return AiResponseValidator.validate(
-            UserQuantityResolver.reconcileParsedIntent(text, providerIntent, localeCountryProvider()),
+            UserQuantityResolver.reconcileParsedIntent(text, providerIntent, currentCountry()),
         )
     }
 
@@ -85,7 +90,7 @@ class OpenAiCompatibleProviders(
         intent: ParsedFoodIntent,
         onPagesConsulted: suspend (List<String>) -> Unit = {},
     ): FoodAnalysis {
-        val localeCountry = localeCountryProvider()
+        val localeCountry = currentCountry()
         val reconciled = AiResponseValidator.validate(
             UserQuantityResolver.reconcileIntent(intent, localeCountry),
         )
@@ -164,7 +169,7 @@ class OpenAiCompatibleProviders(
         intent: ParsedFoodIntent,
         consultedUrls: List<String> = emptyList(),
     ): FoodAnalysis {
-        val localeCountry = localeCountryProvider()
+        val localeCountry = currentCountry()
         val reconciledIntent = AiResponseValidator.validate(
             UserQuantityResolver.reconcileIntent(intent, localeCountry),
         )
@@ -320,7 +325,7 @@ class OpenAiCompatibleProviders(
                 client.completeVisionJson(
                     config = visionConfig,
                     credential = visionCredential(),
-                    systemPrompt = AiPrompts.identifyFoodFromPhoto(languageCode),
+                    systemPrompt = AiPrompts.identifyFoodFromPhoto(languageCode, tripCountry?.let(::countryNameInEnglish)),
                     prompt = "Identify every food, drink, sauce, and visible portion in this meal photo and return strict JSON.",
                     base64Image = Base64.encodeToString(imageBytes, Base64.NO_WRAP),
                     mediaType = mediaType,
@@ -339,7 +344,7 @@ class OpenAiCompatibleProviders(
                 client.completeVisionJson(
                     config = visionConfig,
                     credential = visionCredential(),
-                    systemPrompt = AiPrompts.readRestaurantMenu(),
+                    systemPrompt = AiPrompts.readRestaurantMenu(tripCountry?.let(::countryNameInEnglish)),
                     prompt = "Transcribe every orderable food and drink on this restaurant menu page into strict JSON.",
                     base64Image = Base64.encodeToString(imageBytes, Base64.NO_WRAP),
                     mediaType = mediaType,

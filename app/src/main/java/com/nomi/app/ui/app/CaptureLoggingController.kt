@@ -71,7 +71,7 @@ internal class CaptureLoggingController(
                     it.readNutritionLabel(bytes, mediaType)
                 }
                 val sourceItem = reading.toAnalyzedItem(currentLanguage())
-                foodCatalog.cache(sourceItem)
+                foodCatalog.cache(sourceItem, request.tripCountry)
                 scanAmountFor(request, sourceItem, reading.servingLabel, category)
             }.onSuccess(::showScanAmount).onFailure { error ->
                 if (error is CancellationException) throw error
@@ -97,7 +97,7 @@ internal class CaptureLoggingController(
             val category = defaultMealCategory()
             runCatching {
                 draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.UNDERSTANDING_MEAL)
-                providers.withProvider(ProviderPipeline.VISION) { it.identifyFood(bytes, mediaType) }
+                providers.withProvider(ProviderPipeline.VISION, request.tripCountry) { it.identifyFood(bytes, mediaType) }
             }.onSuccess { vision ->
                 if (!requests.isCurrent(request)) return@onSuccess
                 val recognized = vision.items.map { it.toPhotoParsedItem() }
@@ -170,7 +170,7 @@ internal class CaptureLoggingController(
                         if (place == null) item else item.copy(brand = item.brand ?: place)
                     },
                 )
-                val partial = foodCatalog.resolvePartial(intent)
+                val partial = foodCatalog.resolvePartial(intent, request.tripCountry)
                 val analyzed = partial.toCompleteAnalysisOrNull() ?: run {
                     draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
                         AiProcessingStage.FINDING_NUTRITION,
@@ -280,7 +280,7 @@ internal class CaptureLoggingController(
                             ).items.firstOrNull() ?: error("No nutrition found for barcode $barcode")
                         }
                 }
-                foodCatalog.cache(analyzedItem, barcode)
+                foodCatalog.cache(analyzedItem, request.tripCountry, barcode)
                 val sourceItem = analyzedItem.asBarcodeSourceServing()
                 val suggestion = BarcodeAmountSupport.initialSuggestion(servingLabel, sourceItem.unit, sourceItem.quantity)
                 scanAmountFor(request, sourceItem, servingLabel, category)

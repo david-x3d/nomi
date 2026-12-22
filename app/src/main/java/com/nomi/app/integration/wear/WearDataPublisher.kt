@@ -43,11 +43,13 @@ internal object WearDataPublisher {
         scope.launch {
             val repository = (appContext as NomiApplication).container.repository
             combine(
-                currentDate().flatMapLatest { repository.dayTotals(it.toString()) },
-                repository.currentPlan,
+                currentDate().flatMapLatest { date ->
+                    combine(repository.dayTotals(date.toString()), repository.planOn(date), ::Pair)
+                },
+                appContext.container.activityTarget.bonus,
                 repository.favorites,
                 repository.savedMeals,
-                repository.preferences.map { it.languageTag },
+                repository.preferences.map { it.languageTag to it.adjustTargetFromActivity },
             ) { _, _, _, _, _ -> Unit }
                 // A saved meal writes several rows in a row; one publish covers all of them.
                 .debounce(500)

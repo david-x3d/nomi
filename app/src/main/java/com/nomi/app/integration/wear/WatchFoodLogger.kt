@@ -2,6 +2,7 @@ package com.nomi.app.integration.wear
 
 import com.nomi.app.data.repository.AddSavedMealToLogRequest
 import com.nomi.app.di.AppContainer
+import com.nomi.app.domain.travel.foodCountryOn
 import com.nomi.app.ui.app.AiDebugRecorder
 import com.nomi.app.ui.app.AiProviderAccess
 import com.nomi.app.ui.app.AppEvent
@@ -102,6 +103,7 @@ internal class WatchFoodLogger(private val container: AppContainer) {
             val debug = AiDebugRecorder(container, preferences, scope)
             val providers = AiProviderAccess(container, preferences, debug, scope)
             val recentFoods = repository.recentFoods().first()
+            val trips = repository.trips.first()
             val saved = CompletableDeferred<Unit>()
             val coordinator = FoodLoggingCoordinator(
                 repository,
@@ -118,6 +120,7 @@ internal class WatchFoodLogger(private val container: AppContainer) {
                 emitEvent = { event -> if (event == AppEvent.FoodSaved) saved.complete(Unit) },
                 externalGroupId = requestId,
                 recentFoodAnalysisCache = container.recentFoodAnalysisCache,
+                countryOn = { day -> trips.foodCountryOn(day, Locale.getDefault().country) },
             )
             val failed = scope.async {
                 coordinator.loggingState.filterIsInstance<FoodLoggingUiState.Error>().first()

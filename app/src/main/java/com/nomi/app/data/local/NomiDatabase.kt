@@ -13,6 +13,7 @@ import com.nomi.app.data.local.dao.FoodLogDao
 import com.nomi.app.data.local.dao.PendingFoodLogDao
 import com.nomi.app.data.local.dao.ProfilePlanDao
 import com.nomi.app.data.local.dao.SavedMealDao
+import com.nomi.app.data.local.dao.TripDao
 import com.nomi.app.data.local.dao.WeightDao
 import com.nomi.app.data.local.entity.AiDebugEventEntity
 import com.nomi.app.data.local.entity.AiUsageEventEntity
@@ -27,6 +28,7 @@ import com.nomi.app.data.local.entity.NutritionSourceEntity
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
 import com.nomi.app.data.local.entity.SavedMealEntity
 import com.nomi.app.data.local.entity.SavedMealItemEntity
+import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
 
@@ -47,8 +49,9 @@ import com.nomi.app.data.local.entity.WeightEntryEntity
         FoodResearchCacheEntity::class,
         AiUsageEventEntity::class,
         PendingFoodLogEntity::class,
+        TripEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class NomiDatabase : RoomDatabase() {
@@ -60,6 +63,7 @@ abstract class NomiDatabase : RoomDatabase() {
     abstract fun aiDebugEventDao(): AiDebugEventDao
     abstract fun aiUsageEventDao(): AiUsageEventDao
     abstract fun pendingFoodLogDao(): PendingFoodLogDao
+    abstract fun tripDao(): TripDao
 
     companion object {
         private const val DATABASE_NAME = "nomi.db"
@@ -212,6 +216,31 @@ abstract class NomiDatabase : RoomDatabase() {
         internal val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 backfillHistoricalAiUsage(db)
+            }
+        }
+
+        /**
+         * Adds trips, and the country a food was looked up in. Every existing food keeps NULL,
+         * which means "at home", so nothing already in the catalogue changes.
+         */
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trips` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `start_date` TEXT NOT NULL,
+                        `end_date` TEXT NOT NULL,
+                        `country` TEXT NOT NULL,
+                        `goal_mode` TEXT NOT NULL,
+                        `created_at_epoch_millis` INTEGER NOT NULL,
+                        `updated_at_epoch_millis` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_start_date` ON `trips` (`start_date`)")
+                db.execSQL("ALTER TABLE `foods` ADD COLUMN `country` TEXT")
             }
         }
 
@@ -406,6 +435,7 @@ abstract class NomiDatabase : RoomDatabase() {
                 MIGRATION_6_7,
                 MIGRATION_7_8,
                 MIGRATION_8_9,
+                MIGRATION_9_10,
             ).build()
 
         /**

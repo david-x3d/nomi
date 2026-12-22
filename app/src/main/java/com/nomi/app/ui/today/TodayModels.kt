@@ -225,6 +225,17 @@ private fun TodayFoodEntry.editableName(): String? = name.trim().takeIf(String::
 
 private fun TodayFoodEntry.editableBrand(): String? = brand?.trim()?.takeIf(String::isNotBlank)
 
+/** The trip the shown day belongs to. */
+@Immutable
+data class TodayTrip(
+    val id: Long,
+    val name: String,
+    /** 1 on the first day. */
+    val day: Int,
+    val totalDays: Int,
+    val holdsWeight: Boolean,
+)
+
 @Immutable
 data class TodayUiState(
     val date: LocalDate = LocalDate.now(),
@@ -251,6 +262,7 @@ data class TodayUiState(
     val activityTargetAdjustmentKcal: Double = 0.0,
     val stepEstimateUsesProfileHeight: Boolean = false,
     val steps: Long? = null,
+    val trip: TodayTrip? = null,
 ) {
     val baseCalorieTarget: Double get() = calorieTarget - activityTargetAdjustmentKcal
     val caloriesDifference: Double get() = calorieTarget - caloriesConsumed

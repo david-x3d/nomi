@@ -368,6 +368,8 @@ private fun NomiMain(
                     onNutrition = { navController.navigate(Routes.PLAN) },
                     onMicronutrients = { navController.navigate(Routes.MICRONUTRIENTS) },
                     onAiSettings = { navController.navigate(Routes.AI) },
+                    onTrips = { navController.navigate(Routes.TRIPS) },
+                    onOpenTrip = { navController.navigate(Routes.tripEdit(it)) },
                     onHealth = { navController.navigate(Routes.HEALTH) },
                     onReminder = { index, enabled ->
                         val needsPermission = enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

@@ -17,6 +17,8 @@ internal class MenuScanController(
     private val providers: AiProviderAccess,
     private val scope: CoroutineScope,
     private val inUserLanguage: (String) -> String,
+    /** The country of a running trip, whose dishes and language the menu is probably in. */
+    private val tripCountry: () -> String?,
     private val onSelected: (List<MenuDish>, String) -> Unit,
 ) {
     private var menuJob: Job? = null
@@ -41,7 +43,7 @@ internal class MenuScanController(
         mutableMenuScanState.value = before.copy(isProcessing = true, errorMessage = null)
         val job = scope.launch {
             runCatching {
-                providers.withProvider(ProviderPipeline.VISION) { it.scanMenu(bytes, mediaType) }
+                providers.withProvider(ProviderPipeline.VISION, tripCountry()) { it.scanMenu(bytes, mediaType) }
             }.onSuccess { result ->
                 if (requestId != menuScanRequestId) return@onSuccess
                 val current = mutableMenuScanState.value

@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
 import com.nomi.app.di.AppContainer
+import com.nomi.app.domain.travel.foodCountryOn
 import com.nomi.app.ui.app.AiDebugRecorder
 import com.nomi.app.ui.app.AiProviderAccess
 import com.nomi.app.ui.app.AppEvent
@@ -328,6 +329,7 @@ class PendingLoggingManager(
             val debug = AiDebugRecorder(container, preferences, workerScope)
             val providers = AiProviderAccess(container, preferences, debug, workerScope)
             val recentFoods = repository.recentFoods().first()
+            val trips = repository.trips.first()
             val saved = CompletableDeferred<Unit>()
             _recentlySavedInputs.update { it + (groupId to text) }
             val coordinator = FoodLoggingCoordinator(
@@ -345,6 +347,7 @@ class PendingLoggingManager(
                 emitEvent = { event -> if (event == AppEvent.FoodSaved) saved.complete(Unit) },
                 externalGroupId = groupId,
                 recentFoodAnalysisCache = container.recentFoodAnalysisCache,
+                countryOn = { day -> trips.foodCountryOn(day, Locale.getDefault().country) },
                 usage = container.usageRecorder,
             )
             // Stream live AI processing stage into Room so Today UI reflects progress seamlessly.

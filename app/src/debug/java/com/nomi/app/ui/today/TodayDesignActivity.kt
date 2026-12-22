@@ -256,6 +256,7 @@ private fun SettingsDesign(
         onNutrition = {},
         onMicronutrients = {},
         onAi = {},
+        onTrips = {},
         onHealthConnect = {},
         onReminderChanged = { index, enabled ->
             update(state.copy(reminders = state.reminders.mapIndexed { position, reminder ->

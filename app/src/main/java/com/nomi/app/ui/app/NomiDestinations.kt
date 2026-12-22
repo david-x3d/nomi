@@ -41,6 +41,8 @@ import com.nomi.app.ui.settings.AiKeyEntryState
 import com.nomi.app.ui.settings.AiKeyField
 import com.nomi.app.ui.settings.AiSettingsScreen
 import com.nomi.app.ui.settings.AiUsageScreen
+import com.nomi.app.ui.travel.TripEditorScreen
+import com.nomi.app.ui.travel.TripsScreen
 import kotlin.math.roundToInt
 
 /**
@@ -208,6 +210,39 @@ internal fun NavGraphBuilder.detailDestinations(
             onFavorite = viewModel::favoriteFoodLog,
             onDelete = viewModel::deleteFoodLog,
         )
+    }
+
+    composable(Routes.TRIPS) {
+        val trips by viewModel.trips.collectAsStateWithLifecycle()
+        TripsScreen(
+            trips = trips,
+            today = viewModel.currentDate,
+            onBack = { navController.popBackStack() },
+            onOpen = { navController.navigate(Routes.tripEdit(it)) },
+            onNew = { navController.navigate(Routes.tripEdit(0)) },
+        )
+    }
+
+    composable(
+        route = Routes.TRIP_EDIT,
+        arguments = listOf(navArgument("id") { type = NavType.LongType }),
+    ) { entry ->
+        val id = entry.arguments?.getLong("id") ?: 0L
+        val trips by viewModel.trips.collectAsStateWithLifecycle()
+        val trip = trips.firstOrNull { it.id == id }
+        // After process death the list is read again; the form must not start out empty meanwhile.
+        if (id != 0L && trip == null) {
+            LoadingPage()
+        } else {
+            TripEditorScreen(
+                trip = trip,
+                today = viewModel.currentDate,
+                onBack = { navController.popBackStack() },
+                onSave = viewModel::saveTrip,
+                onEnd = viewModel::endTrip,
+                onDelete = viewModel::deleteTrip,
+            )
+        }
     }
 
     composable(Routes.PROFILE) {
@@ -412,6 +447,11 @@ internal object Routes {
     const val AI_PROVIDER = "ai_provider"
     const val AI_USAGE = "ai_usage"
     const val DEVELOPER = "developer"
+    const val TRIPS = "trips"
+    const val TRIP_EDIT = "trip_edit/{id}"
     const val MODEL_COMPARE = "model_compare"
     fun food(id: Long) = "food/$id"
+
+    /** Id 0 plans a new trip. */
+    fun tripEdit(id: Long) = "trip_edit/$id"
 }

@@ -81,6 +81,7 @@ data class SettingsUiState(
         ReminderSetting("Weight", timeText = "08:00"),
     ),
     val appVersion: String = "1.0.0",
+    val activeTripName: String? = null,
 ) {
     /**
      * Which keys the AI page can ask for outright, read from the four tasks every entry or photo
