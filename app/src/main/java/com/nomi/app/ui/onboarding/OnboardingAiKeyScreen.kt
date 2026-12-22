@@ -41,10 +41,11 @@ internal fun AiKeyScreen(
     NomiSecureWindow()
     val uriHandler = LocalUriHandler.current
     val haptics = rememberNomiHaptics()
-    val usesExa = provider == AiProviderKind.GEMINI
+    val usesExa = provider != AiProviderKind.OPEN_ROUTER
     // Keep typed credentials in memory and clear them when their destination changes.
     var primaryKey by remember(provider) { mutableStateOf("") }
-    var exaKey by remember(provider) { mutableStateOf("") }
+    // The Exa key goes to Exa whichever model reads its results, so switching keeps it.
+    var exaKey by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var failure by remember(provider) { mutableStateOf<String?>(null) }
     var failedField by remember(provider) { mutableStateOf<AiKeyField?>(null) }
@@ -77,7 +78,7 @@ internal fun AiKeyScreen(
 
     QuestionPage(
         title = nomiString("Connect your AI keys"),
-        supportingText = nomiString("Choose OpenRouter with one API key, or Gemini with an Exa key for nutrition research."),
+        supportingText = nomiString("Choose OpenAI or Gemini with an Exa key for nutrition research, or OpenRouter with one API key."),
         error = failure,
         onContinue = ::submit,
         continueLabel = if (checking) nomiString("Checking…") else nomiString("Check and save keys"),
@@ -90,7 +91,7 @@ internal fun AiKeyScreen(
             ) { Text(nomiString("Skip for now")) }
         },
     ) {
-        val choices = listOf(AiProviderKind.GEMINI, AiProviderKind.OPEN_ROUTER)
+        val choices = listOf(AiProviderKind.OPEN_AI, AiProviderKind.GEMINI, AiProviderKind.OPEN_ROUTER)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             choices.forEachIndexed { index, choice ->
                 SegmentedButton(
@@ -101,7 +102,13 @@ internal fun AiKeyScreen(
                     },
                     enabled = !checking,
                     shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                    label = { Text(choice.localizedDisplayName()) },
+                    label = {
+                        // "Google Gemini" does not fit a third of a phone's width.
+                        Text(
+                            if (choice == AiProviderKind.GEMINI) "Gemini" else choice.localizedDisplayName(),
+                            maxLines = 1,
+                        )
+                    },
                 )
             }
         }
@@ -118,7 +125,13 @@ internal fun AiKeyScreen(
             isError = failedField == AiKeyField.PRIMARY,
             imeAction = if (usesExa) ImeAction.Next else ImeAction.Done,
             onDone = { if (!usesExa) submit() },
-            modifier = Modifier.testTag(if (usesExa) "onboarding_gemini_key" else "onboarding_openrouter_key"),
+            modifier = Modifier.testTag(
+                when (provider) {
+                    AiProviderKind.OPEN_AI -> "onboarding_openai_key"
+                    AiProviderKind.GEMINI -> "onboarding_gemini_key"
+                    else -> "onboarding_openrouter_key"
+                },
+            ),
         )
         provider.keyPageUrl()?.let { url ->
             KeyPageLink(

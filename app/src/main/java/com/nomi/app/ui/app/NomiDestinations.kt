@@ -262,6 +262,7 @@ internal fun NavGraphBuilder.detailDestinations(
     composable(Routes.AI) {
         val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
         val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+        val canUndoOpenAiSwitch by viewModel.canUndoOpenAiSwitch.collectAsStateWithLifecycle()
         val monthlyUsage by viewModel.aiUsageMonthlySummary.collectAsStateWithLifecycle()
         val allTimeExaCost by viewModel.allTimeExaCostUsd.collectAsStateWithLifecycle()
         // The key being typed is held here and nowhere else: not in saved state, and not past
@@ -313,7 +314,13 @@ internal fun NavGraphBuilder.detailDestinations(
             onAiRequestTimeoutDisabledChanged = viewModel::setAiRequestTimeoutDisabled,
             onExaFullPageTextChanged = viewModel::setExaFullPageText,
             onOpenRouterPreferredProviderChanged = viewModel::setOpenRouterPreferredProvider,
-            onCompareModels = { navController.navigate(Routes.MODEL_COMPARE) },
+            onCompareModels = {
+                viewModel.openModelComparison()
+                navController.navigate(Routes.MODEL_COMPARE)
+            },
+            canUndoOpenAiSwitch = canUndoOpenAiSwitch,
+            onUseOpenAiAndExa = viewModel::useOpenAiAndExaEverywhere,
+            onUndoOpenAiSwitch = viewModel::undoOpenAiSwitch,
             onUsage = { navController.navigate(Routes.AI_USAGE) },
             usageSummaryText = usageSupporting,
             onDebug = { navController.navigate(Routes.DEVELOPER) },
@@ -353,7 +360,10 @@ internal fun NavGraphBuilder.detailDestinations(
         ModelComparisonScreen(
             state = comparison,
             fullPageText = preferences.exaFullPageText,
-            researchModel = research.model.takeIf { research.usesExaSearch && !research.usesExaGemini },
+            researchModel = research.model.takeIf {
+                research.providerId.equals(comparison.source.providerId, ignoreCase = true)
+            },
+            onSourceChanged = viewModel::setModelComparisonSource,
             onInputChanged = viewModel::setModelComparisonInput,
             onToggleModel = viewModel::toggleComparedModel,
             onCustomModelChanged = viewModel::setCustomComparedModel,

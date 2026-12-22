@@ -1336,6 +1336,18 @@ class AppViewModel(
     internal val modelComparison: StateFlow<ModelComparisonUiState> = mutableModelComparison.asStateFlow()
     private var modelComparisonJob: Job? = null
 
+    /** Opens the comparison on the account research runs on, unless it already holds something. */
+    fun openModelComparison() {
+        mutableModelComparison.update { state ->
+            if (state.input.isNotBlank() || state.cards.isNotEmpty()) state
+            else state.withSource(ComparisonSource.forResearch(preferences.value.foodResearchProvider))
+        }
+    }
+
+    internal fun setModelComparisonSource(source: ComparisonSource) {
+        mutableModelComparison.update { it.withSource(source) }
+    }
+
     fun setModelComparisonInput(text: String) {
         mutableModelComparison.update { it.copy(input = text) }
     }
@@ -1353,7 +1365,7 @@ class AppViewModel(
     }
 
     /**
-     * Reads the meal once, then has every selected OpenRouter model research it through Exa.
+     * Reads the meal once, then has every selected model research it through Exa.
      * A comparison started while one is running replaces it.
      */
     fun runModelComparison() {
@@ -1372,7 +1384,7 @@ class AppViewModel(
         modelComparisonJob = viewModelScope.launch {
             try {
                 val intent = interpret(text)
-                providers.compareOpenRouterModels(intent, models) { run ->
+                providers.compareModelsThroughExa(start.source, intent, models) { run ->
                     val card = run.result.fold(
                         onSuccess = { analysis ->
                             ModelComparisonCard(
@@ -1410,18 +1422,44 @@ class AppViewModel(
         }
     }
 
-    /** Makes [model] the food research reader, through Exa + OpenRouter. */
+    /** Makes [model] the food research reader, through Exa and the account it was compared on. */
     fun useResearchModel(model: String) {
         viewModelScope.launch {
             repository.appPreferencesStore.setProvider(
                 ProviderPipeline.FOOD_RESEARCH,
                 ProviderSelection(
-                    providerId = "exa-openrouter",
+                    providerId = modelComparison.value.source.providerId,
                     model = model,
                     reasoningEffort = preferences.value.foodResearchProvider.reasoningEffort,
                 ),
             )
             providers.refreshKeyPresence()
+        }
+    }
+
+    private val mutableProvidersBeforeOpenAi =
+        MutableStateFlow<Map<ProviderPipeline, ProviderSelection>?>(null)
+
+    /** What the tasks ran on before the one-tap switch, while it can still be undone. */
+    internal val canUndoOpenAiSwitch: StateFlow<Boolean> = mutableProvidersBeforeOpenAi
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun useOpenAiAndExaEverywhere() {
+        viewModelScope.launch {
+            mutableProvidersBeforeOpenAi.value = providers.useOpenAiAndExaEverywhere()
+            logging.clearCache()
+            refreshProviderAndHealthStatus()
+        }
+    }
+
+    fun undoOpenAiSwitch() {
+        val previous = mutableProvidersBeforeOpenAi.value ?: return
+        viewModelScope.launch {
+            providers.restoreProviders(previous)
+            mutableProvidersBeforeOpenAi.value = null
+            logging.clearCache()
+            refreshProviderAndHealthStatus()
         }
     }
 

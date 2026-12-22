@@ -152,6 +152,9 @@ class Gpt6LunaAndExaUpgradeTest {
         assertFalse(requests[1], requests[1].contains("\"type\":\"json_schema\""))
         assertEquals("no source", result.error)
         assertEquals(24, samples.single().thoughtsTokens)
+        // OpenAI's 80 completion tokens already contain the 24 spent thinking.
+        assertEquals(56, samples.single().completionTokens)
+        assertEquals("FOOD_RESEARCH", samples.single().pipeline)
     }
 
     @Test

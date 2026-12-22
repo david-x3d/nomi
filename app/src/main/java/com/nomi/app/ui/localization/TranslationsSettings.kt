@@ -757,12 +757,12 @@ internal val settingsTranslations: Map<String, NomiTranslation> = mapOf(
         sv = "Hela sidor kan innehålla näringsvärden som saknas. Läsningen tar längre tid och förbrukar fler AI-token.",
         tr = "Tam sayfalar eksik besin değerlerini içerebilir. Bunları okumak daha uzun sürer ve daha fazla yapay zekâ jetonu tüketir.",
     ),
-    "Compare OpenRouter models" to NomiTranslation(
-        de = "OpenRouter-Modelle vergleichen", es = "Comparar modelos de OpenRouter",
-        fr = "Comparer des modèles OpenRouter", it = "Confronta modelli OpenRouter",
-        nl = "OpenRouter-modellen vergelijken", pt = "Comparar modelos do OpenRouter",
-        sq = "Krahaso modelet e OpenRouter", sv = "Jämför OpenRouter-modeller",
-        tr = "OpenRouter modellerini karşılaştır",
+    "Compare models" to NomiTranslation(
+        de = "Modelle vergleichen", es = "Comparar modelos",
+        fr = "Comparer des modèles", it = "Confronta modelli",
+        nl = "Modellen vergelijken", pt = "Comparar modelos",
+        sq = "Krahaso modelet", sv = "Jämför modeller",
+        tr = "Modelleri karşılaştır",
     ),
     "Look up one meal with up to four models through Exa and pick the best" to NomiTranslation(
         de = "Eine Mahlzeit mit bis zu vier Modellen über Exa nachschlagen und das beste wählen",

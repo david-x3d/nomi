@@ -10,9 +10,8 @@ import com.nomi.app.ai.validation.FoodDisplayName
 import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.preferences.ProviderSelection
-import com.nomi.app.data.preferences.legacyProvider
+import com.nomi.app.data.preferences.openAiExaSelections
 import com.nomi.app.data.preferences.providerSelection
-import com.nomi.app.data.preferences.recommendedProvider
 import com.nomi.app.data.remote.ai.ExaGeminiNutritionProvider
 import com.nomi.app.data.remote.ai.ExaNutritionSearchGateway
 import com.nomi.app.data.remote.ai.OpenAiCompatibleProviders
@@ -73,9 +72,19 @@ internal class AiProviderAccess(
                 }
             },
             fallback = {
-                withConfiguredSmartFallback { config, key ->
-                    providerFor(config, key).researchSourcedNutrition(intent, ::reportSources)
-                }
+                val prefs = loadedPreferences()
+                val selection = prefs.smartFallbackProvider
+                routeResearch(
+                    selection = selection,
+                    viaExa = {
+                        withExaResearch(prefs, selection, ::reportSources) { it.researchNutrition(intent) }
+                    },
+                    direct = {
+                        withSmartFallbackCredential(prefs, selection) { config, key ->
+                            providerFor(config, key).researchSourcedNutrition(intent, ::reportSources)
+                        }
+                    },
+                )
             },
             estimate = {
                 withConfiguredProvider(ProviderPipeline.FOOD_RESEARCH) { config, key ->
@@ -125,11 +134,24 @@ internal class AiProviderAccess(
     ): T {
         val prefs = loadedPreferences()
         val selection = prefs.foodResearchProvider
-        if (!selection.usesExaSearch) {
-            return withConfiguredProvider(ProviderPipeline.FOOD_RESEARCH) { config, key ->
-                block(providerFor(config, key))
-            }
-        }
+        return routeResearch(
+            selection = selection,
+            viaExa = { withExaResearch(prefs, selection, onResearchSources, block) },
+            direct = {
+                withConfiguredProvider(ProviderPipeline.FOOD_RESEARCH) { config, key ->
+                    block(providerFor(config, key))
+                }
+            },
+        )
+    }
+
+    /** Hands [block] the Exa pair [selection] names, on the two keys stored for it. */
+    private suspend fun <T> withExaResearch(
+        prefs: AppPreferences,
+        selection: ProviderSelection,
+        onResearchSources: suspend (List<String>) -> Unit,
+        block: suspend (NutritionResearchProvider) -> T,
+    ): T {
         val config = selection.toRuntimeConfig(prefs.aiRequestTimeoutDisabled, prefs.openRouterPreferredProvider)
         return container.secretStore.useSecret(secretId(selection)) { readerChars ->
             val readerCredential = AiRuntimeCredential.from(readerChars.concatToString())
@@ -138,13 +160,6 @@ internal class AiProviderAccess(
                 block(exaResearchProvider(config, readerCredential, exaCredential, onResearchSources = onResearchSources))
             } ?: error("Add the Exa API key in Settings first.")
         } ?: error("Add the ${config.kind.readerKeyOwner()} API key in Settings first.")
-    }
-
-    private suspend fun <T : Any> withConfiguredSmartFallback(
-        block: suspend (AiProviderConfig, AiRuntimeCredential) -> T,
-    ): T {
-        val prefs = loadedPreferences()
-        return withSmartFallbackCredential(prefs, prefs.smartFallbackProvider, block)
     }
 
     private suspend fun <T : Any> withSmartFallbackCredential(
@@ -169,18 +184,19 @@ internal class AiProviderAccess(
     }
 
     /**
-     * Researches [intent] with each OpenRouter model through Exa + OpenRouter, for the model
-     * comparison in Settings. All models read the same Exa results, paid for once, and none falls
-     * back to anything else, since a fallback's answer would say nothing about the model.
+     * Researches [intent] with each of [source]'s models through Exa, for the model comparison
+     * in Settings. All models read the same Exa results, paid for once, and none falls back to
+     * anything else, since a fallback's answer would say nothing about the model.
      */
-    suspend fun compareOpenRouterModels(
+    suspend fun compareModelsThroughExa(
+        source: ComparisonSource,
         intent: ParsedFoodIntent,
         models: List<String>,
         onRun: suspend (ModelRun) -> Unit,
     ): List<ModelRun> {
         val prefs = loadedPreferences()
         val account = ProviderSelection(
-            providerId = "exa-openrouter",
+            providerId = source.providerId,
             reasoningEffort = prefs.foodResearchProvider.reasoningEffort,
         )
         return container.secretStore.useSecret(secretId(account)) { readerChars ->
@@ -198,13 +214,12 @@ internal class AiProviderAccess(
                             readerCredential = readerCredential,
                             exaCredential = exaCredential,
                             exaSearch = sharedSearch,
-
                         ).researchNutrition(intent).withCleanDisplayNames()
                     },
                     onRun = onRun,
                 )
             } ?: error("Add the Exa API key in Settings first.")
-        } ?: error("Add the OpenRouter API key in Settings first.")
+        } ?: error("Add the ${source.keyOwner} API key in Settings first.")
     }
 
     /** Exa retrieval read by Gemini, OpenRouter, or direct OpenAI (e.g. gpt-6-luna). */
@@ -297,18 +312,10 @@ internal class AiProviderAccess(
     }
 
     suspend fun connectOnboardingProvider(provider: AiProviderKind, key: String, searchKey: String) {
-        require(provider == AiProviderKind.GEMINI || provider == AiProviderKind.OPEN_ROUTER)
-        val usesGemini = provider == AiProviderKind.GEMINI
-        val pipelines = listOf(
-            ProviderPipeline.FOOD_INTERPRETATION,
-            ProviderPipeline.FOOD_RESEARCH,
-            ProviderPipeline.PORTION_CHANGE,
-            ProviderPipeline.VISION,
-        )
-        val drafts = pipelines.associateWith { pipeline ->
-            val selection = if (usesGemini) pipeline.recommendedProvider() else pipeline.legacyProvider()
-            selection.keyFormDraft(pipeline)
-        }
+        val drafts = ProviderPipeline.entries.mapNotNull { pipeline ->
+            onboardingSelection(provider, pipeline)?.let { pipeline to it.keyFormDraft(pipeline) }
+        }.toMap()
+        val searchesWithExa = drafts.getValue(ProviderPipeline.FOOD_RESEARCH).provider.retrievesWithExa()
         val reading = ProviderPipeline.FOOD_INTERPRETATION
         val research = ProviderPipeline.FOOD_RESEARCH
         val readerDraft = drafts.getValue(reading).copy(apiKeyInput = key)
@@ -319,7 +326,7 @@ internal class AiProviderAccess(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
-            throw KeyCheckException(AiKeyField.SEARCH.takeIf { usesGemini && error.blamesCredential() }, error)
+            throw KeyCheckException(AiKeyField.SEARCH.takeIf { searchesWithExa && error.blamesCredential() }, error)
         }
 
         val selections = drafts.mapValues { (pipeline, draft) -> draft.toProviderSelection(pipeline) }
@@ -329,8 +336,19 @@ internal class AiProviderAccess(
 
     suspend fun onboardingKeyPresence(provider: AiProviderKind): ProviderKeyPresence {
         val pipeline = ProviderPipeline.FOOD_RESEARCH
-        val selection = if (provider == AiProviderKind.GEMINI) pipeline.recommendedProvider() else pipeline.legacyProvider()
+        val selection = requireNotNull(onboardingSelection(provider, pipeline))
         return storedKeyPresence(pipeline, selection.keyFormDraft(pipeline))
+    }
+
+    /** Puts every task on OpenAI + Exa and returns what they ran on before, for undoing it. */
+    suspend fun useOpenAiAndExaEverywhere(): Map<ProviderPipeline, ProviderSelection> {
+        val prefs = loadedPreferences()
+        container.repository.appPreferencesStore.setProviders(prefs.openAiExaSelections())
+        return ProviderPipeline.entries.associateWith(prefs::providerSelection)
+    }
+
+    suspend fun restoreProviders(selections: Map<ProviderPipeline, ProviderSelection>) {
+        container.repository.appPreferencesStore.setProviders(selections)
     }
 
     private suspend fun checking(field: AiKeyField, check: suspend () -> Unit) {

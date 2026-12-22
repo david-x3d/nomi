@@ -48,6 +48,7 @@ import com.nomi.app.ui.components.NomiMenuItem
 import com.nomi.app.data.preferences.DEFAULT_DIRECT_OPENAI_MODEL
 import com.nomi.app.data.preferences.DEFAULT_EXA_OPENAI_MODEL
 import com.nomi.app.data.preferences.DEFAULT_EXA_OPENROUTER_MODEL
+import com.nomi.app.data.preferences.DEFAULT_OPENAI_FALLBACK_MODEL
 import com.nomi.app.data.preferences.DEFAULT_OPENROUTER_MODEL
 import com.nomi.app.data.preferences.DEFAULT_OPENROUTER_RESEARCH_MODEL
 import com.nomi.app.data.remote.ai.GEMINI_API_ENDPOINT
@@ -318,7 +319,9 @@ fun AiProviderEditorScreen(
                     onClick = { runCatching { uriHandler.openUri(EXA_KEY_PAGE_URL) } },
                 )
                 Text(
-                    if (usesExaOpenRouter) {
+                    if (usesExaOpenAi) {
+                        nomiString("Exa retrieves sources through Exa's official API; an OpenAI model reads them directly through OpenAI's API. Both keys stay encrypted on this device.")
+                    } else if (usesExaOpenRouter) {
                         nomiString("Exa retrieves sources through Exa's official API; an OpenRouter model reads them. Nomi only uses OpenRouter endpoints that cost at most $1 per million input and $5 per million output tokens, and caps every answer's length. For a hard spending limit, set a credit limit on the key at OpenRouter. Both keys stay encrypted on this device.")
                     } else {
                         nomiString("Exa retrieves sources through Exa's official API; Gemini runs directly through Google's Gemini API. Both keys stay encrypted on this device.")
@@ -443,17 +446,16 @@ private val SEARCHING_PROVIDERS = listOf(
 /**
  * The providers a task can run on, the recommended one first.
  *
- * Research and Fallback have to search the web. Exa + Gemini does that for research; Gemini on
+ * Research and Fallback have to search the web. The Exa pairs do that for both; Gemini on
  * its own cannot, so it is only offered to the tasks that read a sentence or a photo.
  */
 private fun providersFor(purpose: String): List<AiProviderKind> = when (purpose) {
-    "Food research" ->
+    "Food research", "Fallback" ->
         listOf(
             AiProviderKind.EXA_GEMINI,
             AiProviderKind.EXA_OPEN_AI,
             AiProviderKind.EXA_OPEN_ROUTER,
         ) + SEARCHING_PROVIDERS
-    "Fallback" -> SEARCHING_PROVIDERS
     else -> listOf(AiProviderKind.GEMINI) + SEARCHING_PROVIDERS
 }
 
@@ -522,7 +524,8 @@ private fun AiProviderKind.suggestedModel(purpose: String): String = when (this)
         DEFAULT_DIRECT_OPENAI_MODEL
     }
     AiProviderKind.EXA_GEMINI -> SUGGESTED_GEMINI_MODEL
-    AiProviderKind.EXA_OPEN_AI -> DEFAULT_EXA_OPENAI_MODEL
+    AiProviderKind.EXA_OPEN_AI ->
+        if (purpose == "Fallback") DEFAULT_OPENAI_FALLBACK_MODEL else DEFAULT_EXA_OPENAI_MODEL
     AiProviderKind.EXA_OPEN_ROUTER -> DEFAULT_EXA_OPENROUTER_MODEL
     AiProviderKind.GEMINI -> SUGGESTED_GEMINI_MODEL
     AiProviderKind.CUSTOM_OPEN_AI_COMPATIBLE -> ""
@@ -541,8 +544,8 @@ private val SUGGESTED_EXA_OPENROUTER_MODELS = listOf(
 
 private val SUGGESTED_EXA_OPENAI_MODELS = listOf(
     DEFAULT_EXA_OPENAI_MODEL,
-    "gpt-5-mini",
-    "gpt-5.2",
+    "gpt-5.4-mini",
+    DEFAULT_OPENAI_FALLBACK_MODEL,
 )
 
 /**
@@ -562,7 +565,7 @@ private fun AiProviderKind.modelSuggestions(purpose: String): List<String> {
             }
         AiProviderKind.PERPLEXITY -> listOf("sonar", "sonar-pro")
         AiProviderKind.OPEN_AI ->
-            if (searches) listOf("gpt-4o-search-preview") else listOf(DEFAULT_DIRECT_OPENAI_MODEL, "gpt-5.2")
+            if (searches) listOf("gpt-4o-search-preview") else listOf(DEFAULT_DIRECT_OPENAI_MODEL, "gpt-5.4-mini")
         AiProviderKind.EXA_GEMINI -> listOf(SUGGESTED_GEMINI_MODEL)
         AiProviderKind.EXA_OPEN_AI -> SUGGESTED_EXA_OPENAI_MODELS
         AiProviderKind.EXA_OPEN_ROUTER -> SUGGESTED_EXA_OPENROUTER_MODELS

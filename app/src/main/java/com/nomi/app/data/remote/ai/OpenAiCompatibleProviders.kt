@@ -201,6 +201,7 @@ class OpenAiCompatibleProviders(
                         )
                     } else null,
                     defaultReasoningEffort = "low",
+                    usagePipeline = "FOOD_RESEARCH",
                 ),
             )
         }
@@ -258,6 +259,7 @@ class OpenAiCompatibleProviders(
                     credential = portionCredential(),
                     systemPrompt = AiPrompts.adjustPortionSystemPrompt(),
                     userPrompt = AiPrompts.adjustPortionUserPrompt(current, userCorrection, client.json),
+                    usagePipeline = "PORTION_CHANGE",
                     defaultReasoningEffort = "low",
                 ),
             )

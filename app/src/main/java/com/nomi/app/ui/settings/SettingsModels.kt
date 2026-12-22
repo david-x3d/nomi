@@ -100,6 +100,13 @@ data class SettingsUiState(
                 it.provider == AiProviderKind.EXA_OPEN_AI
         }
 
+    /** Whether the one-tap OpenAI + Exa setup is what every task, the fallback included, runs on. */
+    val runsOnOpenAiAndExa: Boolean
+        get() = aiProviders.isNotEmpty() && aiProviders.withIndex().all { (index, task) ->
+            val searches = index == 0 || index >= ESSENTIAL_AI_TASKS
+            task.provider == if (searches) AiProviderKind.EXA_OPEN_AI else AiProviderKind.OPEN_AI
+        }
+
     val aiKeySetup: AiKeySetup
         get() {
             val tasks = aiProviders.take(ESSENTIAL_AI_TASKS)

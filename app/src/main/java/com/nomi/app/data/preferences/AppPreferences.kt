@@ -231,6 +231,12 @@ internal const val DEFAULT_DIRECT_GEMINI_MODEL = "gemini-2.5-flash-lite"
 internal const val DEFAULT_EXA_OPENROUTER_MODEL = "z-ai/glm-5.3-flash"
 internal const val DEFAULT_EXA_OPENAI_MODEL = "gpt-6-luna"
 internal const val DEFAULT_DIRECT_OPENAI_MODEL = "gpt-6-luna"
+
+/**
+ * What the fallback reads with when everything runs on OpenAI + Exa. Asking the model that has
+ * just failed a second time would mostly buy the same failure, so the retry gets a stronger one.
+ */
+internal const val DEFAULT_OPENAI_FALLBACK_MODEL = "gpt-6.1-terra"
 private val RETIRED_OPENROUTER_MODELS = setOf(
     RETIRED_OPENROUTER_MODEL,
     PREVIOUS_OPENROUTER_MODEL,
@@ -273,6 +279,34 @@ internal fun ProviderPipeline.legacyProvider(): ProviderSelection = ProviderSele
     providerId = "openrouter",
     model = defaultOpenRouterModel(),
 )
+
+/**
+ * Everything on one OpenAI key and one Exa key. Only the two tasks that look nutrition up on the
+ * web go through Exa; a sentence, a portion change or a photo has nothing to search for and goes
+ * straight to OpenAI.
+ */
+internal fun ProviderPipeline.openAiExaProvider(): ProviderSelection = when (this) {
+    ProviderPipeline.FOOD_RESEARCH ->
+        ProviderSelection(providerId = "exa-openai", model = DEFAULT_EXA_OPENAI_MODEL)
+    ProviderPipeline.SMART_FALLBACK ->
+        ProviderSelection(providerId = "exa-openai", model = DEFAULT_OPENAI_FALLBACK_MODEL)
+    ProviderPipeline.FOOD_INTERPRETATION,
+    ProviderPipeline.PORTION_CHANGE,
+    ProviderPipeline.VISION,
+    -> ProviderSelection(providerId = "openai", model = DEFAULT_DIRECT_OPENAI_MODEL)
+}
+
+/**
+ * The selections one tap on "OpenAI + Exa for everything" writes. A task that already runs where
+ * it should keeps the model and reasoning level picked for it.
+ */
+internal fun AppPreferences.openAiExaSelections(): Map<ProviderPipeline, ProviderSelection> =
+    ProviderPipeline.entries.associateWith { pipeline ->
+        val target = pipeline.openAiExaProvider()
+        providerSelection(pipeline).takeIf {
+            it.providerId.equals(target.providerId, ignoreCase = true) && it.model.isNotBlank()
+        } ?: target
+    }
 
 /** Stamped on an install that was already set up when this build first ran. */
 internal const val LEGACY_PROVIDER_DEFAULTS = 1
@@ -323,7 +357,7 @@ internal fun ProviderSelection.withSupportedModel(
         return if (model.isBlank()) copy(model = DEFAULT_EXA_OPENROUTER_MODEL) else this
     }
     if (providerId.equals("exa-openai", ignoreCase = true)) {
-        return if (model.isBlank()) copy(model = DEFAULT_EXA_OPENAI_MODEL) else this
+        return if (model.isBlank()) copy(model = pipeline.openAiExaModel()) else this
     }
     if (!providerId.equals("openrouter", ignoreCase = true)) return this
     val slug = model.trim().lowercase()
@@ -333,6 +367,9 @@ internal fun ProviderSelection.withSupportedModel(
         this
     }
 }
+
+private fun ProviderPipeline.openAiExaModel(): String =
+    if (this == ProviderPipeline.SMART_FALLBACK) DEFAULT_OPENAI_FALLBACK_MODEL else DEFAULT_EXA_OPENAI_MODEL
 
 fun MicronutrientPreferences.settingFor(micronutrient: Micronutrient): MicronutrientSetting =
     when (micronutrient) {

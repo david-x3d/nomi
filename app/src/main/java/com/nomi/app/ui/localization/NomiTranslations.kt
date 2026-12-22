@@ -53,6 +53,7 @@ internal object NomiTranslations {
         putAll(shareTranslations)
         putAll(settingsTranslations)
         putAll(usageAndTdeeTranslations)
+        putAll(openAiExaTranslations)
         putAll(updateTranslations)
         putAll(detailTranslations)
         putAll(errorTranslations)

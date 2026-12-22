@@ -675,7 +675,7 @@ private fun ModelUsageTile(row: AiModelUsageRow) {
                             overflow = TextOverflow.Ellipsis,
                         )
                         val detail = buildString {
-                            append(row.providerId.replaceFirstChar { it.titlecase(Locale.ROOT) })
+                            append(AiCostEstimator.providerLabel(row.providerId))
                             append(" · ")
                             append(nomiFormat("{0} calls", row.calls))
                             val tokens = row.promptTokens + row.completionTokens + row.thoughtsTokens
@@ -816,7 +816,7 @@ private fun RecentUsageEventTile(event: AiUsageRecentEvent) {
         if (isFree) {
             append(modelLabel)
         } else {
-            append(event.providerId.replaceFirstChar { it.titlecase(Locale.ROOT) })
+            append(AiCostEstimator.providerLabel(event.providerId))
             append(" · ")
             append(modelLabel)
             if (event.totalTokens > 0L) {

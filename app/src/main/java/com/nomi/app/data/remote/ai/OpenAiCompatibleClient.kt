@@ -87,6 +87,7 @@ class OpenAiCompatibleClient(
         systemPrompt: String,
         userPrompt: String,
         defaultReasoningEffort: String? = null,
+        usagePipeline: String? = null,
     ): String = completeJson(
         config = config,
         credential = credential,
@@ -94,6 +95,7 @@ class OpenAiCompatibleClient(
         userPrompt = userPrompt,
         openRouterLimits = null,
         defaultReasoningEffort = defaultReasoningEffort,
+        usagePipeline = usagePipeline,
     )
 
     internal suspend fun completeJson(
@@ -103,7 +105,10 @@ class OpenAiCompatibleClient(
         userPrompt: String,
         openRouterLimits: OpenRouterRequestLimits?,
         defaultReasoningEffort: String? = null,
+        /** The task the call is billed to in "Usage & cost", when the request alone cannot tell. */
+        usagePipeline: String? = null,
     ): String = completeResponse(
+        usagePipeline = usagePipeline,
         config = config,
         credential = credential,
         messages = listOf(
@@ -234,6 +239,7 @@ class OpenAiCompatibleClient(
         maxTokens: Int? = null,
         openRouterLimits: OpenRouterRequestLimits? = null,
         defaultReasoningEffort: String? = null,
+        usagePipeline: String? = null,
     ): ChatCompletionResponse {
         val requestBody = chatCompletionRequest(
             config = config,
@@ -256,7 +262,7 @@ class OpenAiCompatibleClient(
                 }
             }.body<ChatCompletionResponse>()
         }
-        val pipeline = when {
+        val pipeline = usagePipeline ?: when {
             messages.any { it.content is JsonArray } -> "VISION"
             requireWebSearch -> "FOOD_RESEARCH"
             forcedResponseFormat != null -> "FOOD_RESEARCH"
@@ -269,8 +275,13 @@ class OpenAiCompatibleClient(
                 providerId = config.kind.name.lowercase(Locale.ROOT),
                 model = config.model,
                 promptTokens = response.usage?.promptTokens ?: 0,
-                completionTokens = response.usage?.completionTokens ?: 0,
+                completionTokens = answerTokens(
+                    response.usage?.completionTokens,
+                    response.usage?.completionTokensDetails?.reasoningTokens,
+                ),
                 thoughtsTokens = response.usage?.completionTokensDetails?.reasoningTokens ?: 0,
+                cachedPromptTokens = response.usage?.promptTokensDetails?.cachedTokens ?: 0,
+                webSearches = if (requireWebSearch && config.kind == AiProviderKind.OPEN_AI) 1 else 0,
                 reportedCostUsd = response.usage?.cost,
             ),
         )
@@ -299,6 +310,8 @@ class OpenAiCompatibleClient(
         }
         val usage = body["usage"] as? JsonObject
         val outputDetails = usage?.get("output_tokens_details") as? JsonObject
+        val reasoningTokens =
+            (outputDetails?.get("reasoning_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
         onUsageRecorded?.invoke(
             AiUsageSample(
                 pipeline = "FOOD_RESEARCH",
@@ -306,8 +319,11 @@ class OpenAiCompatibleClient(
                 providerId = config.kind.name.lowercase(Locale.ROOT),
                 model = config.model,
                 promptTokens = (usage?.get("input_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
-                completionTokens = (usage?.get("output_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
-                thoughtsTokens = (outputDetails?.get("reasoning_tokens") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0,
+                completionTokens = answerTokens(
+                    (usage?.get("output_tokens") as? JsonPrimitive)?.content?.toIntOrNull(),
+                    reasoningTokens,
+                ),
+                thoughtsTokens = reasoningTokens,
                 reportedCostUsd = (usage?.get("cost") as? JsonPrimitive)?.content?.toDoubleOrNull(),
             ),
         )
@@ -485,6 +501,7 @@ private data class ChatUsage(
     @SerialName("completion_tokens") val completionTokens: Int? = null,
     @SerialName("total_tokens") val totalTokens: Int? = null,
     @SerialName("completion_tokens_details") val completionTokensDetails: CompletionTokensDetails? = null,
+    @SerialName("prompt_tokens_details") val promptTokensDetails: PromptTokensDetails? = null,
     val cost: Double? = null,
 )
 
@@ -492,6 +509,18 @@ private data class ChatUsage(
 private data class CompletionTokensDetails(
     @SerialName("reasoning_tokens") val reasoningTokens: Int? = null,
 )
+
+@Serializable
+private data class PromptTokensDetails(
+    @SerialName("cached_tokens") val cachedTokens: Int? = null,
+)
+
+/**
+ * Output tokens without the thinking. OpenAI and OpenRouter count reasoning inside the
+ * completion total, while usage adds the two up, so left alone every thought was billed twice.
+ */
+private fun answerTokens(completionTokens: Int?, reasoningTokens: Int?): Int =
+    ((completionTokens ?: 0) - (reasoningTokens ?: 0)).coerceAtLeast(0)
 
 @Serializable
 private data class ChatChoice(val message: AssistantMessage)

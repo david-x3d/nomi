@@ -99,6 +99,9 @@ fun AiSettingsScreen(
     onExaFullPageTextChanged: (Boolean) -> Unit,
     onOpenRouterPreferredProviderChanged: (String) -> Unit,
     onCompareModels: () -> Unit,
+    canUndoOpenAiSwitch: Boolean,
+    onUseOpenAiAndExa: () -> Unit,
+    onUndoOpenAiSwitch: () -> Unit,
     onUsage: () -> Unit,
     usageSummaryText: String,
     onDebug: () -> Unit,
@@ -225,6 +228,24 @@ fun AiSettingsScreen(
                 }
             }
 
+            if (!state.runsOnOpenAiAndExa || canUndoOpenAiSwitch) {
+                item(key = "openai-exa") {
+                    val switched = state.runsOnOpenAiAndExa
+                    SettingsLink(
+                        icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                        title = if (switched) nomiString("Switch back to the previous setup")
+                        else nomiString("Use OpenAI + Exa for everything"),
+                        supporting = if (switched) {
+                            nomiString("Every task now runs on OpenAI + Exa")
+                        } else {
+                            nomiString("Exa + OpenAI researches nutrition. Text, portions and photos go straight to OpenAI. Two keys cover it all.")
+                        },
+                        onClick = if (switched) onUndoOpenAiSwitch else onUseOpenAiAndExa,
+                        iconColor = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
             item(key = "tasks-header") {
                 SettingsExpander(
                     icon = { Icon(Icons.Default.Tune, contentDescription = null) },
@@ -289,7 +310,7 @@ fun AiSettingsScreen(
                 add {
                     SettingsLink(
                         icon = { Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null) },
-                        title = nomiString("Compare OpenRouter models"),
+                        title = nomiString("Compare models"),
                         supporting = nomiString("Look up one meal with up to four models through Exa and pick the best"),
                         onClick = onCompareModels,
                         iconColor = MaterialTheme.colorScheme.secondary,

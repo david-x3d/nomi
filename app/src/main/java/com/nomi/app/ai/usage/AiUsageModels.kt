@@ -31,6 +31,10 @@ data class AiUsageSample(
     val thoughtsTokens: Int = 0,
     val exaSearches: Int = 0,
     val reportedCostUsd: Double? = null,
+    /** The part of [promptTokens] the provider served from its prompt cache, at a lower rate. */
+    val cachedPromptTokens: Int = 0,
+    /** Searches the model ran by itself, which OpenAI bills per call on top of the tokens. */
+    val webSearches: Int = 0,
 )
 
 data class AiModelUsageRow(
@@ -126,9 +130,14 @@ object AiCostEstimator {
     // Auto search includes up to ten results. Prefer the actual cost returned by Exa.
     const val EXA_SEARCH_DEFAULT_USD = 0.007
 
+    /** OpenAI's fee for one search by a search-preview chat model. */
+    const val OPENAI_WEB_SEARCH_USD = 0.025
+
     private data class ModelRate(
         val inputPerMillionUsd: Double,
         val outputPerMillionUsd: Double,
+        /** What a cached prompt token costs; the full input rate where no discount is known. */
+        val cachedInputPerMillionUsd: Double = inputPerMillionUsd,
     )
 
     fun estimate(sample: AiUsageSample): Pair<Double, AiCostSource> {
@@ -141,24 +150,26 @@ object AiCostEstimator {
         }
         val exaCost = sample.exaSearches.coerceAtLeast(0) * EXA_SEARCH_DEFAULT_USD
         val rate = rateFor(sample.providerId, sample.model)
-        val inputCost = (sample.promptTokens.coerceAtLeast(0) / 1_000_000.0) * rate.inputPerMillionUsd
+        val promptTokens = sample.promptTokens.coerceAtLeast(0)
+        val cachedTokens = sample.cachedPromptTokens.coerceIn(0, promptTokens)
+        val inputCost = ((promptTokens - cachedTokens) / 1_000_000.0) * rate.inputPerMillionUsd +
+            (cachedTokens / 1_000_000.0) * rate.cachedInputPerMillionUsd
+        val webSearchCost = sample.webSearches.coerceAtLeast(0) * OPENAI_WEB_SEARCH_USD
         val outputTokens = (sample.completionTokens + sample.thoughtsTokens).coerceAtLeast(0)
         val outputCost = (outputTokens / 1_000_000.0) * rate.outputPerMillionUsd
-        return (exaCost + inputCost + outputCost) to AiCostSource.ESTIMATED
+        return (exaCost + webSearchCost + inputCost + outputCost) to AiCostSource.ESTIMATED
     }
 
     private fun rateFor(providerId: String, model: String): ModelRate {
         val m = model.trim().lowercase(Locale.ROOT)
         val p = providerId.trim().lowercase(Locale.ROOT)
+        openAiRate(m.removePrefix("openai/"))?.let { return it }
         return when {
             "flash-lite" in m -> ModelRate(0.10, 0.40)
             "gemini-2.5-flash" in m || ("gemini-3" in m && "flash" in m) || ("gemini-4" in m && ("flash" in m || "hydrogen" in m)) -> ModelRate(0.30, 2.50)
             "gemini-2.0-flash" in m || "gemini-1.5-flash" in m -> ModelRate(0.10, 0.40)
             "gemini" in m && ("pro" in m || "neon" in m || "carbon" in m) -> ModelRate(1.25, 10.00)
             "gemini" in m -> ModelRate(0.25, 1.50)
-            "gpt-4o-mini" in m || "gpt-4.1-mini" in m || "gpt-5-mini" in m || "luna" in m || "terra" in m -> ModelRate(0.15, 0.60)
-            "gpt-4.1-nano" in m || "gpt-5-nano" in m || "gpt-6-nano" in m -> ModelRate(0.10, 0.40)
-            "gpt-4o" in m || "gpt-4.1" in m || "gpt-5" in m || "gpt-6" in m -> ModelRate(2.50, 10.00)
             "sonar-pro" in m -> ModelRate(3.00, 15.00)
             "sonar" in m || "perplexity" in p -> ModelRate(1.00, 1.00)
             "claude" in m && "haiku" in m -> ModelRate(0.80, 4.00)
@@ -167,6 +178,59 @@ object AiCostEstimator {
             "exa" == p -> ModelRate(0.0, 0.0)
             else -> ModelRate(0.30, 1.20)
         }
+    }
+
+    /**
+     * OpenAI's published standard rates, input / output / cached input, as of December 2026.
+     * The most specific name comes first: "gpt-5.4-mini" must not be billed as "gpt-5.4".
+     */
+    private val openAiRates: List<Pair<String, ModelRate>> = listOf(
+        "gpt-6-luna" to ModelRate(0.10, 0.50, 0.01),
+        "gpt-6.1-terra" to ModelRate(1.00, 5.00, 0.05),
+        "gpt-6-sol" to ModelRate(2.00, 10.00, 0.20),
+        "gpt-6-astra" to ModelRate(10.00, 50.00, 1.00),
+        "gpt-5.6-luna" to ModelRate(0.20, 1.20, 0.02),
+        "gpt-5.6-terra" to ModelRate(2.00, 12.00, 0.20),
+        "gpt-5.6" to ModelRate(5.00, 30.00, 0.50),
+        "gpt-5.5-pro" to ModelRate(30.00, 180.00),
+        "gpt-5.5" to ModelRate(5.00, 30.00, 0.50),
+        "gpt-5.4-pro" to ModelRate(30.00, 180.00),
+        "gpt-5.4-mini" to ModelRate(0.75, 4.50, 0.075),
+        "gpt-5.4-nano" to ModelRate(0.20, 1.25, 0.02),
+        "gpt-5.4" to ModelRate(2.50, 15.00, 0.25),
+        "gpt-5.3" to ModelRate(1.75, 14.00, 0.175),
+        "gpt-5.2-pro" to ModelRate(21.00, 168.00),
+        "gpt-5.2" to ModelRate(1.75, 14.00, 0.175),
+        "gpt-5.1" to ModelRate(1.25, 10.00, 0.125),
+        "gpt-5-mini" to ModelRate(0.25, 2.00, 0.025),
+        "gpt-5-nano" to ModelRate(0.05, 0.40, 0.005),
+        "gpt-5" to ModelRate(1.25, 10.00, 0.125),
+        "gpt-4.1-mini" to ModelRate(0.40, 1.60, 0.10),
+        "gpt-4.1-nano" to ModelRate(0.10, 0.40, 0.025),
+        "gpt-4.1" to ModelRate(2.00, 8.00, 0.50),
+        "gpt-4o-mini" to ModelRate(0.15, 0.60, 0.075),
+        "gpt-4o" to ModelRate(2.50, 10.00, 1.25),
+    )
+
+    private fun openAiRate(model: String): ModelRate? {
+        openAiRates.firstOrNull { (name, _) -> model.startsWith(name) }?.let { return it.second }
+        // A release newer than this table is billed by its tier, which keeps its price closely.
+        return when {
+            !model.startsWith("gpt-") -> null
+            "luna" in model || "nano" in model -> ModelRate(0.10, 0.50, 0.01)
+            "mini" in model -> ModelRate(0.75, 4.50, 0.075)
+            "terra" in model -> ModelRate(1.00, 5.00, 0.05)
+            "astra" in model -> ModelRate(8.00, 40.00, 0.40)
+            else -> ModelRate(2.00, 10.00, 0.10)
+        }
+    }
+
+    /** The provider's own name for a stored provider id, "open_ai" being Nomi's spelling. */
+    fun providerLabel(providerId: String): String = when (providerId.lowercase(Locale.ROOT)) {
+        "open_ai", "exa_open_ai" -> "OpenAI"
+        "open_router", "exa_open_router" -> "OpenRouter"
+        "exa_gemini", "gemini" -> "Gemini"
+        else -> providerId.replaceFirstChar { it.titlecase(Locale.ROOT) }
     }
 
     fun summarize(events: List<AiUsageEventEntity>): AiUsageSummary {

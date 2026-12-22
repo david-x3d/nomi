@@ -7,6 +7,9 @@ import com.nomi.app.ai.model.ParsedFoodIntent
 import com.nomi.app.ai.model.ParsedFoodItem
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.preferences.ProviderSelection
+import com.nomi.app.data.preferences.legacyProvider
+import com.nomi.app.data.preferences.openAiExaProvider
+import com.nomi.app.data.preferences.recommendedProvider
 import com.nomi.app.data.preferences.withSupportedModel
 import com.nomi.app.data.remote.ai.EXA_API_ENDPOINT
 import com.nomi.app.data.remote.ai.GEMINI_API_ENDPOINT
@@ -138,6 +141,33 @@ internal val ProviderSelection.usesExaSearch: Boolean
     get() = usesExaGemini ||
         providerId.equals("exa-openrouter", ignoreCase = true) ||
         providerId.equals("exa-openai", ignoreCase = true)
+
+/**
+ * Runs web research where [selection] says it belongs: an Exa pair searches through Exa, anything
+ * else searches by itself. Primary research and the fallback both decide here, so a fallback set
+ * to an Exa pair can no longer end up asking its reader to browse on its own.
+ */
+internal suspend fun <T> routeResearch(
+    selection: ProviderSelection,
+    viaExa: suspend () -> T,
+    direct: suspend () -> T,
+): T = if (selection.usesExaSearch) viaExa() else direct()
+
+/** The provider a setup chosen in onboarding puts [pipeline] on; null leaves the task alone. */
+internal fun onboardingSelection(provider: AiProviderKind, pipeline: ProviderPipeline): ProviderSelection? =
+    when (provider) {
+        AiProviderKind.OPEN_AI -> pipeline.openAiExaProvider()
+        AiProviderKind.GEMINI -> pipeline.recommendedProvider().takeIf { pipeline != ProviderPipeline.SMART_FALLBACK }
+        AiProviderKind.OPEN_ROUTER -> pipeline.legacyProvider().takeIf { pipeline != ProviderPipeline.SMART_FALLBACK }
+        else -> error("Onboarding offers OpenAI, Gemini and OpenRouter.")
+    }
+
+/** Which onboarding choice stands for the setup an install already has. */
+internal fun ProviderSelection.onboardingChoice(): AiProviderKind = when (providerId.toProviderKind()) {
+    AiProviderKind.OPEN_ROUTER -> AiProviderKind.OPEN_ROUTER
+    AiProviderKind.EXA_OPEN_AI -> AiProviderKind.OPEN_AI
+    else -> AiProviderKind.GEMINI
+}
 
 internal fun ProviderPipeline.requiresWebResearch(): Boolean =
     this == ProviderPipeline.FOOD_RESEARCH || this == ProviderPipeline.SMART_FALLBACK

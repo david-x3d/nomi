@@ -1,7 +1,10 @@
 package com.nomi.app.ui.app
 
 import com.nomi.app.ai.model.FoodAnalysis
+import com.nomi.app.data.preferences.DEFAULT_EXA_OPENAI_MODEL
 import com.nomi.app.data.preferences.DEFAULT_EXA_OPENROUTER_MODEL
+import com.nomi.app.data.preferences.DEFAULT_OPENAI_FALLBACK_MODEL
+import com.nomi.app.data.preferences.ProviderSelection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,6 +23,32 @@ internal val SUGGESTED_COMPARISON_MODELS = listOf(
     "qwen/qwen3.8-flash",
     "google/gemini-3.8-flash",
 )
+
+/** The same idea on a direct OpenAI key: the cheap default first, then two steps up in price. */
+internal val SUGGESTED_OPENAI_COMPARISON_MODELS = listOf(
+    DEFAULT_EXA_OPENAI_MODEL,
+    "gpt-5.4-mini",
+    DEFAULT_OPENAI_FALLBACK_MODEL,
+    "gpt-6.2-sol",
+)
+
+/** Whose models are compared. Both read the same Exa search; they differ in the key they bill. */
+internal enum class ComparisonSource(
+    val providerId: String,
+    val keyOwner: String,
+    val suggestedModels: List<String>,
+    val modelIdExample: String,
+) {
+    OPEN_ROUTER("exa-openrouter", "OpenRouter", SUGGESTED_COMPARISON_MODELS, "vendor/model"),
+    OPEN_AI("exa-openai", "OpenAI", SUGGESTED_OPENAI_COMPARISON_MODELS, "gpt-…"),
+    ;
+
+    companion object {
+        /** Where the comparison starts: with OpenAI for someone whose research runs on it. */
+        fun forResearch(research: ProviderSelection): ComparisonSource =
+            if (research.providerId.contains("openai", ignoreCase = true)) OPEN_AI else OPEN_ROUTER
+    }
+}
 
 /** One model's finished run: its analysis or the error it ended with, and how long it took. */
 internal data class ModelRun(
@@ -68,8 +97,9 @@ internal data class ModelComparisonCard(
 
 internal data class ModelComparisonUiState(
     val input: String = "",
-    val models: List<String> = SUGGESTED_COMPARISON_MODELS,
-    val selected: Set<String> = SUGGESTED_COMPARISON_MODELS.take(3).toSet(),
+    val source: ComparisonSource = ComparisonSource.OPEN_ROUTER,
+    val models: List<String> = source.suggestedModels,
+    val selected: Set<String> = source.suggestedModels.take(3).toSet(),
     val customModelInput: String = "",
     val isRunning: Boolean = false,
     /** Set when the meal could not be read or a key is missing, so no model ran at all. */
@@ -78,6 +108,10 @@ internal data class ModelComparisonUiState(
 ) {
     val canRun: Boolean
         get() = input.isNotBlank() && selected.isNotEmpty() && !isRunning
+
+    /** Another account means other model IDs, so the lists and the old answers start over. */
+    fun withSource(next: ComparisonSource): ModelComparisonUiState =
+        if (next == source || isRunning) this else ModelComparisonUiState(input = input, source = next)
 
     fun canSelectMore(): Boolean = selected.size < MAX_COMPARED_MODELS
 

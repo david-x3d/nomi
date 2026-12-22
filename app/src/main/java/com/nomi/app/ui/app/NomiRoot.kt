@@ -111,13 +111,12 @@ fun NomiRoot(
             }
 
             AppStartState.Onboarding -> {
-                val settings by viewModel.settingsState.collectAsStateWithLifecycle()
-                val usesOpenRouter = settings.aiProviders.firstOrNull()?.provider == AiProviderKind.OPEN_ROUTER
+                val preferences by viewModel.preferences.collectAsStateWithLifecycle()
                 OnboardingRoute(
                     onComplete = viewModel::completeOnboarding,
                     onDraftChanged = viewModel::persistOnboardingDraft,
                     onMicronutrientsChanged = viewModel::saveMicronutrientPreferences,
-                    initialAiProvider = if (usesOpenRouter) AiProviderKind.OPEN_ROUTER else AiProviderKind.GEMINI,
+                    initialAiProvider = preferences.foodResearchProvider.onboardingChoice(),
                     readAiKeyPresence = viewModel::onboardingAiKeyPresence,
                     onConnectAiKeys = viewModel::connectOnboardingAiKeys,
                     modifier = modifier,

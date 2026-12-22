@@ -409,6 +409,7 @@ internal class OpenAiNutritionExtractor(
                 systemPrompt = systemPrompt,
                 userPrompt = userPrompt,
                 defaultReasoningEffort = "low",
+                usagePipeline = "FOOD_RESEARCH",
             )
         }
         client.json.decodeFromString(extractJsonDocument(content))

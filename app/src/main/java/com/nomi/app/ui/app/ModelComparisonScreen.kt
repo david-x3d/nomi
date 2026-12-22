@@ -16,6 +16,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,7 +38,7 @@ import com.nomi.app.ui.settings.SettingsSubpageScaffold
 import kotlin.math.roundToInt
 
 /**
- * Runs one meal through several OpenRouter models side by side, so a reader can be picked on
+ * Runs one meal through several OpenRouter or OpenAI models side by side, so a reader can be picked on
  * what it actually returns rather than on a benchmark score.
  */
 @Composable
@@ -43,6 +46,7 @@ internal fun ModelComparisonScreen(
     state: ModelComparisonUiState,
     fullPageText: Boolean,
     researchModel: String?,
+    onSourceChanged: (ComparisonSource) -> Unit,
     onInputChanged: (String) -> Unit,
     onToggleModel: (String) -> Unit,
     onCustomModelChanged: (String) -> Unit,
@@ -53,7 +57,7 @@ internal fun ModelComparisonScreen(
     modifier: Modifier = Modifier,
 ) {
     SettingsSubpageScaffold(
-        title = nomiString("Compare OpenRouter models"),
+        title = nomiString("Compare models"),
         onBack = onBack,
         modifier = modifier.imePadding(),
     ) { padding ->
@@ -63,8 +67,24 @@ internal fun ModelComparisonScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        ComparisonSource.entries.forEachIndexed { index, source ->
+                            SegmentedButton(
+                                selected = state.source == source,
+                                onClick = { onSourceChanged(source) },
+                                enabled = !state.isRunning,
+                                shape = SegmentedButtonDefaults.itemShape(index, ComparisonSource.entries.size),
+                                label = { Text(source.keyOwner) },
+                            )
+                        }
+                    }
                     Text(
-                        nomiString("Every model reads the same Exa search for the meal you type. Each model is one request on your OpenRouter key, under the same price ceiling as food research."),
+                        when (state.source) {
+                            ComparisonSource.OPEN_ROUTER ->
+                                nomiString("Every model reads the same Exa search for the meal you type. Each model is one request on your OpenRouter key, under the same price ceiling as food research.")
+                            ComparisonSource.OPEN_AI ->
+                                nomiString("Every model reads the same Exa search for the meal you type. Each model is one request on your OpenAI key. Larger models cost noticeably more per request.")
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -111,7 +131,7 @@ internal fun ModelComparisonScreen(
                         value = state.customModelInput,
                         onValueChange = onCustomModelChanged,
                         label = nomiString("Other model ID"),
-                        placeholder = "vendor/model",
+                        placeholder = state.source.modelIdExample,
                         enabled = !state.isRunning,
                         modifier = Modifier.weight(1f),
                     )
