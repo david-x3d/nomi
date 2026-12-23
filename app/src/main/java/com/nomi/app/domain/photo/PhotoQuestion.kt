@@ -1,8 +1,9 @@
 package com.nomi.app.domain.photo
 
-import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.PhotoAmountQuestion
+import com.nomi.app.ai.model.PortionEditInstruction
+import com.nomi.app.domain.usecase.PortionEditApplier
 
 /** A photo is asked about at most once, and only when the answer moves the meal by more than this. */
 const val PHOTO_QUESTION_MIN_KCAL = 80.0
@@ -25,22 +26,13 @@ fun FoodAnalysis.questionWorthAsking(question: PhotoAmountQuestion?): PhotoAmoun
 fun FoodAnalysis.withAnsweredGrams(index: Int, grams: Double): FoodAnalysis {
     val item = items.getOrNull(index) ?: return this
     val current = item.gramsEquivalent?.takeIf { it > 0.0 } ?: return this
-    val answered = if (grams <= 0.0) null else item.scaledPortion(grams / current)
+    // The same arithmetic as a portion edit, so the stated amount moves with the nutrition.
+    val answered = if (grams <= 0.0) {
+        null
+    } else {
+        PortionEditApplier.apply(item, PortionEditInstruction.scale(grams / current))?.item ?: return this
+    }
     return copy(items = items.flatMapIndexed { position, other ->
         if (position == index) listOfNotNull(answered) else listOf(other)
     })
 }
-
-private fun AnalyzedFoodItem.scaledPortion(factor: Double) = copy(
-    quantity = quantity * factor,
-    gramsEquivalent = gramsEquivalent?.times(factor),
-    resolvedVolumeMl = resolvedVolumeMl?.times(factor),
-    calories = calories * factor,
-    proteinGrams = proteinGrams * factor,
-    carbohydrateGrams = carbohydrateGrams * factor,
-    fatGrams = fatGrams * factor,
-    fiberGrams = fiberGrams?.times(factor),
-    sugarGrams = sugarGrams?.times(factor),
-    saturatedFatGrams = saturatedFatGrams?.times(factor),
-    sodiumMilligrams = sodiumMilligrams?.times(factor),
-)

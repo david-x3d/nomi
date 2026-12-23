@@ -7,6 +7,9 @@ import com.nomi.app.ai.model.LeftoverResult
 import com.nomi.app.ai.model.ParsedFoodItem
 import com.nomi.app.ai.model.PhotoAmountOption
 import com.nomi.app.ai.model.PhotoAmountQuestion
+import com.nomi.app.ai.model.QuantityOrigin
+import com.nomi.app.ai.model.QuantityResolutionMetadata
+import com.nomi.app.ai.model.QuantitySemantic
 import com.nomi.app.ai.model.ServedFood
 import com.nomi.app.ai.model.VisionFoodItem
 import com.nomi.app.ai.model.VisionFoodResult
@@ -47,6 +50,21 @@ class PhotoQuestionTest {
         assertEquals(listOf("Rice"), meal.withAnsweredGrams(1, 0.0).items.map { it.name })
         // The only food cannot be answered away.
         assertNull(FoodAnalysis(listOf(meal.items[1])).questionWorthAsking(question(0, 0.0, 30.0)))
+    }
+
+    @Test
+    fun `an answered amount is shown and still passes the check before saving`() {
+        val oil = meal.items[1].copy(
+            quantityResolution = QuantityResolutionMetadata(
+                origin = QuantityOrigin.USER_EXPLICIT, semantic = QuantitySemantic.DIRECT_AMOUNT,
+                canonicalQuantity = 10.0, canonicalUnit = "g", enteredQuantity = 10.0, enteredUnit = "g",
+                resolvedWeightGrams = 10.0,
+            ),
+        )
+        val answered = FoodAnalysis(listOf(meal.items[0], oil)).withAnsweredGrams(1, 25.0)
+        assertEquals(25.0, answered.items[1].gramsEquivalent!!, 0.001)
+        assertEquals(25.0, answered.items[1].userQuantity, 0.001)
+        AiResponseValidator.validate(answered)
     }
 
     @Test
