@@ -185,21 +185,25 @@ class OpenAiCompatibleClient(
         systemPrompt: String? = null,
         imageDetail: String? = null,
         defaultReasoningEffort: String? = null,
+        /** Further base64 images of the same media type, shown after the first. */
+        moreImages: List<String> = emptyList(),
     ): String {
         val content = buildJsonArray {
             add(buildJsonObject {
                 put("type", "text")
                 put("text", prompt)
             })
-            add(buildJsonObject {
-                put("type", "image_url")
-                put("image_url", buildJsonObject {
-                    put("url", "data:$mediaType;base64,$base64Image")
-                    if (imageDetail != null && config.kind != AiProviderKind.GEMINI) {
-                        put("detail", imageDetail)
-                    }
+            (listOf(base64Image) + moreImages).forEach { image ->
+                add(buildJsonObject {
+                    put("type", "image_url")
+                    put("image_url", buildJsonObject {
+                        put("url", "data:$mediaType;base64,$image")
+                        if (imageDetail != null && config.kind != AiProviderKind.GEMINI) {
+                            put("detail", imageDetail)
+                        }
+                    })
                 })
-            })
+            }
         }
         val messages = buildList {
             if (!systemPrompt.isNullOrBlank()) {

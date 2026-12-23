@@ -68,11 +68,20 @@ import com.nomi.app.ui.localization.nomiString
 import kotlinx.coroutines.launch
 
 /**
- * What the camera is pointed at. The two subjects need opposite advice: a meal wants the whole
+ * What the camera is pointed at. The subjects need different advice: a meal wants the whole
  * plate and forgiving light, a nutrition table wants to fill the frame and be sharp, because
  * nothing downstream will second-guess a misread digit.
  */
-enum class PhotoCaptureSubject { MEAL, MENU, NUTRITION_LABEL }
+enum class PhotoCaptureSubject {
+    MEAL,
+    MENU,
+    NUTRITION_LABEL,
+    /** The first of several plates that become one meal. */
+    BUFFET,
+    /** The same plate from the side, for its height. */
+    SIDE,
+    LEFTOVERS,
+}
 
 /** Captures a camera image or chooses one through the system picker, returning its URI and MIME type. */
 @Composable
@@ -185,6 +194,9 @@ fun PhotoCaptureScreen(
             nomiString("Photograph the menu")
         PhotoCaptureSubject.NUTRITION_LABEL ->
             nomiString("Photograph the label")
+        PhotoCaptureSubject.BUFFET -> nomiString("Photograph your plate")
+        PhotoCaptureSubject.SIDE -> nomiString("Photograph it from the side")
+        PhotoCaptureSubject.LEFTOVERS -> nomiString("Photograph the leftovers")
     }
     val guidanceHeadline = when (subject) {
         PhotoCaptureSubject.MEAL ->
@@ -193,6 +205,9 @@ fun PhotoCaptureScreen(
             nomiString("Keep one complete page in frame")
         PhotoCaptureSubject.NUTRITION_LABEL ->
             nomiString("Fill the frame with the table")
+        PhotoCaptureSubject.BUFFET -> nomiString("One plate per photo")
+        PhotoCaptureSubject.SIDE -> nomiString("Hold the phone at table height")
+        PhotoCaptureSubject.LEFTOVERS -> nomiString("Keep the whole plate in frame")
     }
     val guidanceDetail = when (subject) {
         PhotoCaptureSubject.MEAL -> nomiString("Good light and a clear view of portions help Nomi make a better estimate.")
@@ -200,6 +215,9 @@ fun PhotoCaptureScreen(
         // Nothing is researched or estimated here, so the only thing that decides whether the
         // numbers are right is whether they can be read.
         PhotoCaptureSubject.NUTRITION_LABEL -> nomiString("Straight on and in focus. Nomi reads the printed values and researches nothing.")
+        PhotoCaptureSubject.BUFFET -> nomiString("Going back for more? Add each plate and Nomi logs them as one meal.")
+        PhotoCaptureSubject.SIDE -> nomiString("Show the same plate, so Nomi can see how high the food is piled.")
+        PhotoCaptureSubject.LEFTOVERS -> nomiString("Take it from the same angle as before. Nomi subtracts what you left.")
     }
 
     if (inline) {
@@ -227,7 +245,7 @@ fun PhotoCaptureScreen(
                     cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 },
             )
-            if (subject != PhotoCaptureSubject.MENU) {
+            if (subject in ManualEntrySubjects) {
                 TextButton(onClick = onManualEntry, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.Keyboard, contentDescription = null)
                     Spacer(Modifier.size(8.dp))
@@ -495,3 +513,10 @@ private fun CameraPlaceholder(
         action?.invoke()
     }
 }
+
+/** Only a food that is not logged yet can be typed in instead of photographed. */
+private val ManualEntrySubjects = setOf(
+    PhotoCaptureSubject.MEAL,
+    PhotoCaptureSubject.NUTRITION_LABEL,
+    PhotoCaptureSubject.BUFFET,
+)

@@ -10,6 +10,7 @@ import com.nomi.app.data.local.entity.NutritionPlanEntity
 import com.nomi.app.data.local.entity.NutritionSourceEntity
 import com.nomi.app.data.local.entity.NutritionSourceSnapshot
 import com.nomi.app.data.local.entity.NutritionValues
+import com.nomi.app.data.local.entity.ReferenceObjectEntity
 import com.nomi.app.data.local.entity.SavedMealEntity
 import com.nomi.app.data.local.entity.SavedMealItemEntity
 import com.nomi.app.data.local.entity.TripEntity
@@ -271,6 +272,10 @@ internal fun BackupFoodLogV1.toEntity(): FoodLogEntity = FoodLogEntity(
     zoneId = zoneId,
     createdAtEpochMillis = createdAtEpochMillis,
     updatedAtEpochMillis = updatedAtEpochMillis,
+    plateId = plateId,
+    servedJson = servedJson,
+    leftoverAmount = leftoverAmount,
+    amountSetByHand = amountSetByHand,
 )
 
 internal fun BackupSavedMealV1.toEntity(): SavedMealEntity = SavedMealEntity(
@@ -329,3 +334,6 @@ internal fun BackupAiUsageEventV1.toEntity(): AiUsageEventEntity = AiUsageEventE
     costSource = costSource,
     createdAtEpochMillis = createdAtEpochMillis,
 )
+
+internal fun BackupReferenceObjectV1.toEntity(): ReferenceObjectEntity =
+    ReferenceObjectEntity(id, name, widthMm, heightMm, createdAtEpochMillis)

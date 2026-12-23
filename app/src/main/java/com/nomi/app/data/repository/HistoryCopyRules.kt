@@ -3,6 +3,7 @@ package com.nomi.app.data.repository
 import com.nomi.app.data.local.entity.FoodLogEntity
 import com.nomi.app.data.local.entity.SavedMealEntity
 import com.nomi.app.data.local.entity.SavedMealItemEntity
+import com.nomi.app.domain.photo.withoutPlate
 import java.util.Locale
 import java.util.UUID
 
@@ -31,8 +32,8 @@ internal fun copiedMealLogs(
     groupId: String = UUID.randomUUID().toString(),
 ): List<FoodLogEntity> {
     if (source.isEmpty()) return emptyList()
-    return source.mapIndexed { index, log ->
-        log.copy(
+    return source.filter(FoodLogEntity::wasEaten).mapIndexed { index, log ->
+        log.withoutPlate().copy(
             id = 0,
             entryGroupId = groupId,
             mealCategory = targetMealCategory,
@@ -66,10 +67,10 @@ internal fun copiedDayLogs(
 ): List<FoodLogEntity> {
     if (source.isEmpty()) return emptyList()
     val copiedGroupIds = LinkedHashMap(groupIds)
-    return source.mapIndexed { index, log ->
+    return source.filter(FoodLogEntity::wasEaten).mapIndexed { index, log ->
         val sourceGroup = log.entryGroupId ?: "single:${log.id}"
         val targetGroup = copiedGroupIds.getOrPut(sourceGroup) { UUID.randomUUID().toString() }
-        log.copy(
+        log.withoutPlate().copy(
             id = 0,
             entryGroupId = targetGroup,
             localDate = targetLocalDate,
@@ -101,8 +102,8 @@ internal fun duplicatedLogs(
 ): List<FoodLogEntity> {
     val ordered = group.sortedWith(compareBy<FoodLogEntity> { it.loggedAtEpochMillis }.thenBy { it.id })
     val rows = if (ordered.size > 1 && ordered.first().id == source.id) ordered else listOf(source)
-    return rows.mapIndexed { index, log ->
-        log.copy(
+    return rows.filter(FoodLogEntity::wasEaten).mapIndexed { index, log ->
+        log.withoutPlate().copy(
             id = 0,
             entryGroupId = groupId,
             loggedAtEpochMillis = loggedAtEpochMillis + index,
@@ -165,7 +166,9 @@ internal fun savedMealFromLogs(
 ): Pair<SavedMealEntity, List<SavedMealItemEntity>> {
     require(name.isNotBlank()) { "A saved meal needs a name" }
     require(logs.isNotEmpty()) { "Select at least one log" }
-    val ordered = logs.sortedWith(compareBy<FoodLogEntity> { it.loggedAtEpochMillis }.thenBy { it.id })
+    val ordered = logs.filter(FoodLogEntity::wasEaten)
+        .sortedWith(compareBy<FoodLogEntity> { it.loggedAtEpochMillis }.thenBy { it.id })
+    require(ordered.isNotEmpty()) { "Select at least one log" }
     val meal = SavedMealEntity(
         name = name.trim(),
         normalizedName = normalizeMealName(normalizedName.ifBlank { name }),
@@ -197,3 +200,6 @@ internal fun savedMealFromLogs(
 
 internal fun normalizeMealName(value: String): String =
     value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
+/** A food that went back untouched stays in its own meal but is nothing to eat again. */
+private fun FoodLogEntity.wasEaten(): Boolean = amount > 0.0

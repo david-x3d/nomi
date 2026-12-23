@@ -2,12 +2,15 @@ package com.nomi.app.ai.provider
 
 import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.FoodEditClassification
+import com.nomi.app.ai.model.LeftoverResult
 import com.nomi.app.ai.model.MenuScanResult
 import com.nomi.app.ai.model.NutritionLabelReading
 import com.nomi.app.ai.model.ParsedFoodIntent
 import com.nomi.app.ai.model.PortionAdjustment
 import com.nomi.app.ai.model.PortionContext
+import com.nomi.app.ai.model.ServedFood
 import com.nomi.app.ai.model.VisionFoodResult
+import com.nomi.app.ai.model.VisionImage
 
 fun interface FoodParsingProvider {
     suspend fun parseFood(text: String): ParsedFoodIntent
@@ -29,6 +32,24 @@ fun interface NutritionEstimateProvider {
 
 fun interface VisionFoodProvider {
     suspend fun identifyFood(imageBytes: ByteArray, mediaType: String): VisionFoodResult
+}
+
+/** Reads a plate from one or two angles, and later what is left on it. */
+interface PlateVisionProvider {
+    /** [side] shows the same plate from the side; [references] are objects of known size. */
+    suspend fun identifyPlate(
+        plate: VisionImage,
+        side: VisionImage? = null,
+        references: List<String> = emptyList(),
+    ): VisionFoodResult
+
+    /** Only measures what remains of [served]; nothing new is identified or looked up. */
+    suspend fun measureLeftovers(
+        after: VisionImage,
+        before: VisionImage?,
+        served: List<ServedFood>,
+        references: List<String> = emptyList(),
+    ): LeftoverResult
 }
 
 fun interface MenuVisionProvider {

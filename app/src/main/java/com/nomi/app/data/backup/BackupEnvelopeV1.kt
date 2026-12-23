@@ -46,6 +46,7 @@ data class BackupPayloadV1(
     val weightEntries: List<BackupWeightEntryV1>,
     val aiUsageEvents: List<BackupAiUsageEventV1> = emptyList(),
     val trips: List<BackupTripV1> = emptyList(),
+    val referenceObjects: List<BackupReferenceObjectV1> = emptyList(),
 )
 
 /** Kept for strict V1 decoding. Imports ignore this field and new exports use BARS. */
@@ -282,6 +283,10 @@ data class BackupFoodLogV1(
     val zoneId: String,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+    val plateId: String? = null,
+    val servedJson: String? = null,
+    val leftoverAmount: Double? = null,
+    val amountSetByHand: Boolean = false,
 )
 
 @Serializable
@@ -342,5 +347,14 @@ data class BackupAiUsageEventV1(
     val exaSearches: Int = 0,
     val estimatedCostUsd: Double = 0.0,
     val costSource: String = "FREE",
+    val createdAtEpochMillis: Long,
+)
+
+@Serializable
+data class BackupReferenceObjectV1(
+    val id: Long,
+    val name: String,
+    val widthMm: Double,
+    val heightMm: Double? = null,
     val createdAtEpochMillis: Long,
 )

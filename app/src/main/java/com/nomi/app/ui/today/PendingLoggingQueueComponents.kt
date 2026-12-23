@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nomi.app.ai.model.AiProcessingStage
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
+import com.nomi.app.integration.logging.PendingLoggingKind
 import com.nomi.app.integration.logging.PendingLoggingStatus
 import com.nomi.app.ui.components.AnimatedWebsiteIconStack
 import com.nomi.app.ui.components.WebsiteFaviconUrl
@@ -374,12 +375,15 @@ private fun QueuedOfflineCard(
                         modifier = Modifier.size(19.dp),
                     )
                 }
-                IconButton(onClick = { onEdit(entry) }) {
-                    Icon(
-                        Icons.Default.Notes,
-                        contentDescription = nomiString("Edit"),
-                        modifier = Modifier.size(18.dp),
-                    )
+                // A photo has no words to edit; it can be retried or dropped.
+                if (entry.kind == PendingLoggingKind.TEXT) {
+                    IconButton(onClick = { onEdit(entry) }) {
+                        Icon(
+                            Icons.Default.Notes,
+                            contentDescription = nomiString("Edit"),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
                 IconButton(onClick = { onCancel(entry.id) }) {
                     Icon(
@@ -457,8 +461,11 @@ private fun FailedPendingCard(
                 ) {
                     Text(nomiString("Retry"))
                 }
-                TextButton(onClick = { onEdit(entry) }) {
-                    Text(nomiString("Edit"))
+                // A photo has no words to edit; it can be retried or dropped.
+                if (entry.kind == PendingLoggingKind.TEXT) {
+                    TextButton(onClick = { onEdit(entry) }) {
+                        Text(nomiString("Edit"))
+                    }
                 }
                 TextButton(onClick = { onCancel(entry.id) }) {
                     Text(nomiString("Dismiss"))

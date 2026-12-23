@@ -12,6 +12,10 @@ import com.nomi.app.ai.model.PortionContext
 import com.nomi.app.ai.model.QuantityOrigin
 import com.nomi.app.ai.model.QuantityResolutionMetadata
 import com.nomi.app.ai.model.QuantitySemantic
+import com.nomi.app.ai.model.LeftoverItem
+import com.nomi.app.ai.model.LeftoverResult
+import com.nomi.app.ai.model.PhotoAmountQuestion
+import com.nomi.app.ai.model.ServedFood
 import com.nomi.app.ai.model.VisionFoodResult
 import kotlin.math.abs
 
@@ -146,7 +150,33 @@ object AiResponseValidator {
             item.estimatedGrams?.let { requireFinitePositive(it, "grams", MAX_PORTION_GRAMS) }
             item.confidence?.let(::requireConfidence)
         }
-        return vision
+        // A malformed question is dropped, never a reason to photograph the meal again.
+        return if (vision.question?.isUsable(vision.items.size) == false) vision.copy(question = null) else vision
+    }
+
+    private fun PhotoAmountQuestion.isUsable(itemCount: Int): Boolean =
+        item in 0 until itemCount &&
+            text.isNotBlank() && text.length <= MAX_NAME_CHARS &&
+            options.size in 2..4 &&
+            options.all {
+                it.label.isNotBlank() && it.label.length <= MAX_UNIT_CHARS &&
+                    it.grams.isFinite() && it.grams in 0.0..MAX_PORTION_GRAMS
+            } &&
+            options.distinctBy { it.grams }.size > 1
+
+    /** Every served food needs an answer; how much is left is capped at what was served. */
+    fun validate(result: LeftoverResult, served: List<ServedFood>): LeftoverResult {
+        val expected = served.associateBy(ServedFood::index)
+        if (result.items.map(LeftoverItem::index).sorted() != expected.keys.sorted()) {
+            throw AiValidationException("The leftovers did not match the foods on the plate")
+        }
+        return LeftoverResult(
+            result.items.map { item ->
+                val left = item.leftoverAmount ?: return@map item
+                if (!left.isFinite()) throw AiValidationException("A leftover amount was not a number")
+                item.copy(leftoverAmount = left.coerceIn(0.0, expected.getValue(item.index).servedAmount))
+            },
+        )
     }
 
     fun validate(menu: MenuScanResult): MenuScanResult {

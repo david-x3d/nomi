@@ -5,6 +5,7 @@ import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.MenuDish
 import com.nomi.app.ai.model.ParsedFoodIntent
+import com.nomi.app.ai.model.PhotoAmountOption
 import com.nomi.app.ai.parsing.LocalFoodIntentParser
 import com.nomi.app.ai.usage.AiUsageRecorder
 import com.nomi.app.data.preferences.AppPreferences
@@ -12,6 +13,8 @@ import com.nomi.app.data.preferences.CalorieEstimateBias
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.remote.openfoodfacts.BarcodeProduct
 import com.nomi.app.data.repository.NomiRepository
+import com.nomi.app.domain.photo.PhotoJob
+import com.nomi.app.domain.photo.PlatePhoto
 import com.nomi.app.domain.usecase.FoodAnalysisCacheKey
 import com.nomi.app.domain.usecase.FoodEditRouter
 import com.nomi.app.domain.usecase.RecentFoodAnalysisCache
@@ -52,6 +55,7 @@ internal class FoodLoggingCoordinator(
     private val usage: AiUsageRecorder? = null,
     /** The country a trip puts a day in, or null at home; see [com.nomi.app.domain.travel.foodCountryOn]. */
     private val countryOn: (LocalDate) -> String? = { null },
+    private val plates: PlatePhotos,
 ) {
     val recentlySavedInputs = MutableStateFlow<Map<String, String>>(emptyMap())
     private val draft = LoggingDraft()
@@ -62,6 +66,7 @@ internal class FoodLoggingCoordinator(
         cacheItem = { item, date -> foodCatalog.cache(item, countryOn(date)) },
         cacheManual = { log, date -> foodCatalog.cache(log, countryOn(date)) },
         writeRows = repository::saveLoggingRows,
+        attachPhotos = plates::attach,
     )
 
     val lastLoggingText get() = draft.lastLoggingText
@@ -72,6 +77,7 @@ internal class FoodLoggingCoordinator(
 
     fun beginLogging(method: AddFoodMethod, initialText: String = "") {
         cancelAnalysis()
+        discardPlate()
         draft.destination = destination()
         dismissPortionEdit()
         // A new entry is not a rewrite of the row that happened to be open. Leaving this set made
@@ -85,6 +91,27 @@ internal class FoodLoggingCoordinator(
             else -> FoodLoggingUiState.Input("", category)
         }
         draft.lastLoggingText = initialText
+    }
+
+    /** Hands the photographed plate over to whoever logs the words written for it. */
+    fun takePlate(): PhotoJob? = draft.plate.also { draft.plate = null }
+
+    /** A plate that is not being saved leaves no photo behind. */
+    private fun discardPlate() {
+        val files = takePlate()?.photos?.map(PlatePhoto::fileName) ?: return
+        scope.launch { plates.delete(files) }
+    }
+
+    /** Finishes a plate the offline queue was holding. */
+    fun logQueuedPhoto(job: PhotoJob, text: String) {
+        if (!job.described) return capture.analyzeQueuedPhoto(job)
+        beginLogging(AddFoodMethod.PHOTO)
+        draft.plate = job
+        draft.mutableLoggingState.value = FoodLoggingUiState.Input(
+            text,
+            job.mealCategory?.toMealCategory() ?: defaultMealCategory(),
+        )
+        analyzeText()
     }
 
     fun updateLoggingText(value: String) {
@@ -111,6 +138,7 @@ internal class FoodLoggingCoordinator(
 
     fun dismissLoggingDraft() {
         cancelAnalysis()
+        discardPlate()
         pendingMenuDishes = emptyList()
         pendingMenuLoggingText = null
         draft.lastLoggingText = ""
@@ -131,6 +159,7 @@ internal class FoodLoggingCoordinator(
     fun editEntryTextInline(entry: TodayFoodEntry) {
         if (entry.id <= 0) return
         cancelAnalysis()
+        discardPlate()
         dismissPortionEdit()
         pendingMenuDishes = emptyList()
         pendingMenuLoggingText = null
@@ -145,6 +174,7 @@ internal class FoodLoggingCoordinator(
         draft.mutableLoggingState.value = when (val current = draft.mutableLoggingState.value) {
             is FoodLoggingUiState.Input -> current.copy(mealCategory = category)
             is FoodLoggingUiState.Preview -> current.copy(mealCategory = category)
+            is FoodLoggingUiState.PhotoReview -> current.copy(mealCategory = category)
             is FoodLoggingUiState.Manual -> current.copy(draft = current.draft.copy(mealCategory = category))
             else -> current
         }
@@ -152,6 +182,7 @@ internal class FoodLoggingCoordinator(
 
     fun showManualLogging(prefillName: String = draft.lastLoggingText) {
         cancelAnalysis()
+        discardPlate()
         dismissPortionEdit()
         val category = when (val current = draft.mutableLoggingState.value) {
             is FoodLoggingUiState.Input -> current.mealCategory
@@ -192,6 +223,7 @@ internal class FoodLoggingCoordinator(
         }
         draft.mutableLoggingState.value = current.copy(
             analysis = current.analysis.copy(items = updated),
+            question = null,
         )
     }
 
@@ -217,7 +249,8 @@ internal class FoodLoggingCoordinator(
             if (request == null) providers.researchNutrition(intent, tripCountry()) else researchNutrition(intent, request)
         },
         preview = { draft.mutableLoggingState.value as? FoodLoggingUiState.Preview },
-        updatePreview = { draft.mutableLoggingState.value = it },
+        // An amount changed by hand settles the photo's question about it.
+        updatePreview = { draft.mutableLoggingState.value = it.copy(question = null) },
         inUserLanguage = inUserLanguage,
     )
     val portionEditState = portions.portionEditState
@@ -334,7 +367,8 @@ internal class FoodLoggingCoordinator(
         replacedEntryId = request?.replacedEntryId ?: draft.mutableEditedEntryId.value,
         sourceUrls = sources.toList(),
         originalText = text,
-        groupId = externalGroupId ?: java.util.UUID.randomUUID().toString(),
+        groupId = draft.plate?.groupId ?: externalGroupId ?: java.util.UUID.randomUUID().toString(),
+        plate = draft.plate,
     )
 
     private fun saveDraft(
@@ -345,6 +379,7 @@ internal class FoodLoggingCoordinator(
         afterSave: suspend () -> Unit = {},
         cleanupFailure: () -> Unit = {},
     ) {
+        val plate = draft.plate
         saves.save(
             revision = revision,
             write = write,
@@ -354,11 +389,18 @@ internal class FoodLoggingCoordinator(
                     draft.mutableEditedEntryId.value = null
                     draft.lastLoggingText = ""
                     draft.destination = null
+                    draft.plate = null
                     dismissPortionEdit()
                     draft.mutableLoggingState.value = FoodLoggingUiState.Input("", defaultMealCategory())
                 }
                 afterSave()
-                emitEvent(AppEvent.FoodSaved)
+                emitEvent(
+                    if (plate != null && (plate.buffet || plate.groupId != null)) {
+                        AppEvent.PlateSaved(plate.plateId)
+                    } else {
+                        AppEvent.FoodSaved
+                    },
+                )
             },
             onFailure = { error ->
                 cleanupFailure()
@@ -381,9 +423,10 @@ internal class FoodLoggingCoordinator(
     private val capture = CaptureLoggingController(
         draft, requests, repository, foodCatalog, providers, debug,
         defaultMealCategory, currentLanguage, findBarcodeProduct,
-        startCapture = {
+        startCapture = { target ->
             dismissPortionEdit()
-            draft.destination = destination()
+            discardPlate()
+            draft.destination = target ?: destination()
             draft.mutableEditedEntryId.value = null
             beginRequest()
         },
@@ -391,6 +434,12 @@ internal class FoodLoggingCoordinator(
         interpret = ::interpret,
         researchNutrition = ::researchNutrition,
         saveScannedFood = ::saveScannedFood,
+        plates = plates,
+        photoQueued = {
+            dismissLoggingDraft()
+            emitEvent(AppEvent.Confirmation(inUserLanguage("Photo saved. Nomi logs it when you're back online.")))
+        },
+        notify = { emitEvent(AppEvent.Message(it)) },
     )
 
     private fun saveScannedFood(
@@ -422,7 +471,11 @@ internal class FoodLoggingCoordinator(
     fun confirmScanAmount() = capture.confirmScanAmount()
 
     fun analyzeNutritionLabel(bytes: ByteArray, mediaType: String) = capture.analyzeNutritionLabel(bytes, mediaType)
-    fun analyzePhoto(bytes: ByteArray, mediaType: String) = capture.analyzePhoto(bytes, mediaType)
+    fun analyzePhoto(bytes: ByteArray, meal: PlateTarget? = null, buffet: Boolean = false) =
+        capture.analyzePhoto(bytes, meal, buffet)
+    fun addSidePhoto(bytes: ByteArray) = capture.addSidePhoto(bytes)
+    fun setPhotoAmount(index: Int, amount: Double) = capture.setPhotoAmount(index, amount)
+    fun answerPhotoQuestion(option: PhotoAmountOption?) = capture.answerPhotoQuestion(option)
     fun updatePhotoDescription(description: String) = capture.updatePhotoDescription(description)
     fun updatePhotoPlace(place: String) = capture.updatePhotoPlace(place)
     fun confirmPhotoDescription() = capture.confirmPhotoDescription()

@@ -10,6 +10,7 @@ import com.nomi.app.data.local.dao.AiDebugEventDao
 import com.nomi.app.data.local.dao.AiUsageEventDao
 import com.nomi.app.data.local.dao.FoodCatalogDao
 import com.nomi.app.data.local.dao.FoodLogDao
+import com.nomi.app.data.local.dao.MealPhotoDao
 import com.nomi.app.data.local.dao.PendingFoodLogDao
 import com.nomi.app.data.local.dao.ProfilePlanDao
 import com.nomi.app.data.local.dao.SavedMealDao
@@ -28,6 +29,8 @@ import com.nomi.app.data.local.entity.NutritionSourceEntity
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
 import com.nomi.app.data.local.entity.SavedMealEntity
 import com.nomi.app.data.local.entity.SavedMealItemEntity
+import com.nomi.app.data.local.entity.MealPhotoEntity
+import com.nomi.app.data.local.entity.ReferenceObjectEntity
 import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
@@ -50,6 +53,8 @@ import com.nomi.app.data.local.entity.WeightEntryEntity
         AiUsageEventEntity::class,
         PendingFoodLogEntity::class,
         TripEntity::class,
+        MealPhotoEntity::class,
+        ReferenceObjectEntity::class,
     ],
     version = 10,
     exportSchema = true,
@@ -64,6 +69,7 @@ abstract class NomiDatabase : RoomDatabase() {
     abstract fun aiUsageEventDao(): AiUsageEventDao
     abstract fun pendingFoodLogDao(): PendingFoodLogDao
     abstract fun tripDao(): TripDao
+    abstract fun mealPhotoDao(): MealPhotoDao
 
     companion object {
         private const val DATABASE_NAME = "nomi.db"
@@ -241,6 +247,38 @@ abstract class NomiDatabase : RoomDatabase() {
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_start_date` ON `trips` (`start_date`)")
                 db.execSQL("ALTER TABLE `foods` ADD COLUMN `country` TEXT")
+                db.execSQL("ALTER TABLE `food_logs` ADD COLUMN `plate_id` TEXT")
+                db.execSQL("ALTER TABLE `food_logs` ADD COLUMN `served_json` TEXT")
+                db.execSQL("ALTER TABLE `food_logs` ADD COLUMN `leftover_amount` REAL")
+                db.execSQL("ALTER TABLE `food_logs` ADD COLUMN `amount_set_by_hand` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `pending_food_logs` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'TEXT'")
+                db.execSQL("ALTER TABLE `pending_food_logs` ADD COLUMN `photo_json` TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `meal_photos` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `plate_id` TEXT NOT NULL,
+                        `file_name` TEXT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `local_date` TEXT NOT NULL,
+                        `place` TEXT,
+                        `created_at_epoch_millis` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_photos_plate_id` ON `meal_photos` (`plate_id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_photos_local_date` ON `meal_photos` (`local_date`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reference_objects` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `width_mm` REAL NOT NULL,
+                        `height_mm` REAL,
+                        `created_at_epoch_millis` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
             }
         }
 

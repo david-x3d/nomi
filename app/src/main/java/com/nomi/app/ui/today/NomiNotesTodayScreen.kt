@@ -1,5 +1,6 @@
 package com.nomi.app.ui.today
 
+import com.nomi.app.ui.logging.PhotoDraftActions
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -139,6 +140,7 @@ internal fun NomiNotesTodayScreen(
     onVoiceTranscription: (String) -> Unit = {},
     onPhotoDescriptionChanged: (String) -> Unit = {},
     onPhotoPlaceChanged: (String) -> Unit = {},
+    photoActions: PhotoDraftActions = PhotoDraftActions(),
     onConfirmPhotoDescription: () -> Unit = {},
     aiSetupNeeded: Boolean = false,
     onOpenAiSettings: () -> Unit = {},
@@ -304,6 +306,7 @@ internal fun NomiNotesTodayScreen(
                     onRetry = onRetry,
                     onPhotoDescriptionChanged = onPhotoDescriptionChanged,
                     onPhotoPlaceChanged = onPhotoPlaceChanged,
+                    photoActions = photoActions,
                     onConfirmPhotoDescription = {
                         haptics.sent()
                         onConfirmPhotoDescription()

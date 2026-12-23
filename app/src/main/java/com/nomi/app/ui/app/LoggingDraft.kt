@@ -1,5 +1,6 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.domain.photo.PhotoJob
 import com.nomi.app.ui.logging.FoodLoggingUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -9,4 +10,6 @@ internal class LoggingDraft {
     val mutableEditedEntryId = MutableStateFlow<Long?>(null)
     var lastLoggingText = ""
     var destination: LogDestination? = null
+    /** The photographed plate this draft came from, until it is saved, queued or dropped. */
+    var plate: PhotoJob? = null
 }

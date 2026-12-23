@@ -1,5 +1,10 @@
 package com.nomi.app.ui.today
 
+import com.nomi.app.ai.model.PhotoAmountQuestion
+import com.nomi.app.ai.model.PhotoAmountOption
+import com.nomi.app.ui.logging.PhotoQuestionCard
+import com.nomi.app.ui.logging.PhotoDraftActions
+import com.nomi.app.ui.logging.PhotoAmounts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -102,6 +107,7 @@ internal fun InlineLoggingState(
     onPhotoDescriptionChanged: (String) -> Unit,
     onPhotoPlaceChanged: (String) -> Unit,
     onConfirmPhotoDescription: () -> Unit,
+    photoActions: PhotoDraftActions = PhotoDraftActions(),
     onOpenAiSettings: () -> Unit = {},
     fillsPage: Boolean = true,
     prominentComposer: Boolean = false,
@@ -163,11 +169,14 @@ internal fun InlineLoggingState(
                 onDescriptionChanged = onPhotoDescriptionChanged,
                 onPlaceChanged = onPhotoPlaceChanged,
                 onConfirm = onConfirmPhotoDescription,
+                actions = photoActions,
                 onCancel = onDismissDraft,
             )
 
             is FoodLoggingUiState.Preview -> PreviewNote(
                 analysis = animatedState.analysis,
+                question = animatedState.question,
+                onAnswer = photoActions.onAnswer,
                 description = rememberedDescription,
                 onAdd = onConfirm,
                 onEditText = onEditText,
@@ -332,6 +341,8 @@ internal fun InlineComposerCanvas(
 @Composable
 private fun PreviewNote(
     analysis: FoodAnalysis,
+    question: PhotoAmountQuestion?,
+    onAnswer: (PhotoAmountOption?) -> Unit,
     description: String,
     onAdd: () -> Unit,
     onEditText: () -> Unit,
@@ -426,6 +437,8 @@ private fun PreviewNote(
                 }
             }
 
+            question?.let { PhotoQuestionCard(it, onAnswer) }
+
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(18.dp),
@@ -487,6 +500,7 @@ private fun PhotoReviewNote(
     onPlaceChanged: (String) -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    actions: PhotoDraftActions,
 ) {
     Surface(
         modifier = Modifier
@@ -514,6 +528,7 @@ private fun PhotoReviewNote(
                 textStyle = MaterialTheme.typography.bodyLarge,
                 placeholder = nomiString("Describe what you ate"),
             )
+            PhotoAmounts(state, actions)
             NomiTextField(
                 value = state.place,
                 onValueChange = onPlaceChanged,

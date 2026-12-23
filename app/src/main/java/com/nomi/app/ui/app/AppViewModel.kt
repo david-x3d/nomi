@@ -1,9 +1,11 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.ui.logging.groupedMealTitle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nomi.app.ai.model.AiProviderKind
 import com.nomi.app.ai.model.AnalyzedFoodItem
+import com.nomi.app.ai.model.PhotoAmountOption
 import com.nomi.app.ai.model.MenuDish
 import com.nomi.app.ai.usage.AiCostEstimator
 import com.nomi.app.ai.usage.AiUsageRange
@@ -14,6 +16,7 @@ import com.nomi.app.data.local.entity.FoodEntity
 import com.nomi.app.data.local.entity.FoodLogEntity
 import com.nomi.app.data.local.entity.NutritionPlanEntity
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
+import com.nomi.app.data.local.entity.ReferenceObjectEntity
 import com.nomi.app.data.local.entity.TripEntity
 import com.nomi.app.data.local.entity.UserProfileEntity
 import com.nomi.app.data.local.entity.WeightEntryEntity
@@ -101,6 +104,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -109,6 +113,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 sealed interface AppStartState {
@@ -121,6 +126,8 @@ sealed interface AppEvent {
     data class Message(val text: String) : AppEvent
     data class Confirmation(val text: String) : AppEvent
     data object FoodSaved : AppEvent
+    /** A plate joined a meal that is still being put together, so the meal opens again. */
+    data class PlateSaved(val plateId: String) : AppEvent
     data object OnboardingSaved : AppEvent
 }
 
@@ -278,6 +285,12 @@ class AppViewModel(
         recentFoodAnalysisCache = container.recentFoodAnalysisCache,
         usage = container.usageRecorder,
         countryOn = { date -> trips.value.foodCountryOn(date, Locale.getDefault().country) },
+        plates = PlatePhotos(
+            repository = repository,
+            store = container.mealPhotoStore,
+            isOnline = { container.pendingLoggingManager.refreshOnlineState() },
+            enqueue = { job, text, date -> container.pendingLoggingManager.submitPhoto(job, text, date) },
+        ),
     )
     private val recentlySavedInputs: Flow<Map<String, String>> = combine(
         logging.recentlySavedInputs,
@@ -741,8 +754,13 @@ class AppViewModel(
         ) {
             val method = AddFoodMethod.TYPE
             val targetDate = selectedDate.value
+            val plate = logging.takePlate()
             logging.dismissLoggingDraft()
             viewModelScope.launch {
+                if (plate != null) {
+                    container.pendingLoggingManager.submitPhoto(plate.copy(described = true), text, targetDate)
+                    return@launch
+                }
                 val handledLocally = runCatching {
                     logging.tryResolveAndSaveLocally(text, method)
                 }.getOrDefault(false)
@@ -841,7 +859,106 @@ class AppViewModel(
     }
     fun retryAnalysis() = logging.retryAnalysis()
     fun analyzeNutritionLabel(bytes: ByteArray, mediaType: String) = logging.analyzeNutritionLabel(bytes, mediaType)
-    fun analyzePhoto(bytes: ByteArray, mediaType: String) = logging.analyzePhoto(bytes, mediaType)
+    fun analyzePhoto(bytes: ByteArray, buffet: Boolean = false) = logging.analyzePhoto(bytes, buffet = buffet)
+    fun addSidePhoto(bytes: ByteArray) = logging.addSidePhoto(bytes)
+    fun setPhotoAmount(index: Int, amount: Double) = logging.setPhotoAmount(index, amount)
+    fun answerPhotoQuestion(option: PhotoAmountOption?) = logging.answerPhotoQuestion(option)
+
+    /** Photographs one more plate of the meal that [entryId] belongs to. */
+    fun analyzeNextPlate(entryId: Long, bytes: ByteArray) {
+        viewModelScope.launch {
+            val log = repository.foodLog(entryId)
+            val group = log?.entryGroupId
+            if (group == null) {
+                mutableEvents.emit(AppEvent.Message(inUserLanguage("That food is no longer available")))
+                return@launch
+            }
+            val date = LocalDate.parse(log.localDate)
+            selectedDate.value = date
+            logging.analyzePhoto(bytes, PlateTarget(group, log.mealCategory.toMealCategory(), LogDestination(date, zoneId)))
+        }
+    }
+
+    /** Leftovers always go through the queue, so they are read in the background and offline later. */
+    fun addLeftoverPhoto(plateId: String, bytes: ByteArray) {
+        viewModelScope.launch {
+            runCatching {
+                val foods = repository.logsOfPlate(plateId)
+                val file = withContext(Dispatchers.IO) { container.mealPhotoStore.save(bytes) }
+                container.pendingLoggingManager.submitLeftovers(
+                    plateId = plateId,
+                    fileName = file,
+                    name = groupedMealTitle(foods.map(FoodLogEntity::displayNameSnapshot), currentLanguage()),
+                    localDate = LocalDate.parse(foods.first().localDate),
+                )
+            }.onFailure {
+                mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't save that photo. Try again.")))
+            }
+            bytes.fill(0)
+        }
+    }
+
+    private fun changePlate(change: suspend () -> List<String>) {
+        viewModelScope.launch {
+            runCatching {
+                val files = change()
+                withContext(Dispatchers.IO) { container.mealPhotoStore.delete(files) }
+            }.onFailure {
+                mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't change that plate.")))
+            }
+        }
+    }
+
+    fun clearLeftovers(plateId: String) = changePlate { repository.clearLeftovers(plateId) }
+
+    fun deletePlate(plateId: String) = changePlate {
+        container.pendingLoggingManager.cancelLeftovers(plateId)
+        repository.deletePlate(plateId)
+    }
+
+    fun setAmountByHand(logId: Long, amount: Double) = changePlate {
+        repository.setAmountByHand(logId, amount)
+        emptyList()
+    }
+
+    /** The entry that stands for the whole meal a plate was added to. */
+    suspend fun mealOfPlate(plateId: String): Long? =
+        repository.logsOfPlate(plateId).firstOrNull()?.entryGroupId
+            ?.let { repository.logsByEntryGroup(it) }?.firstOrNull()?.id
+
+    /** The plates of the meal [entryId] belongs to; empty for a meal that was not photographed. */
+    fun mealPlates(entryId: Long): Flow<List<MealPlate>> = flow {
+        val group = repository.foodLog(entryId)?.entryGroupId ?: return@flow
+        emitAll(
+            combine(
+                repository.observeEntryGroup(group),
+                repository.mealPhotos,
+                repository.allPendingFoodLogs,
+            ) { logs, photos, pending -> mapPlates(logs, photos, pending, container.mealPhotoStore::file) },
+        )
+    }.flowOn(Dispatchers.IO)
+
+    val referenceObjects: StateFlow<List<ReferenceObjectEntity>> = repository.referenceObjects
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun saveReferenceObject(reference: ReferenceObjectEntity) {
+        viewModelScope.launch {
+            runCatching {
+                repository.saveReferenceObject(
+                    reference.copy(
+                        createdAtEpochMillis = reference.createdAtEpochMillis.takeIf { it > 0 }
+                            ?: System.currentTimeMillis(),
+                    ),
+                )
+            }.onFailure {
+                mutableEvents.emit(AppEvent.Message(inUserLanguage("Nomi couldn't save that object.")))
+            }
+        }
+    }
+
+    fun deleteReferenceObject(id: Long) {
+        viewModelScope.launch { repository.deleteReferenceObject(id) }
+    }
     fun updatePhotoDescription(description: String) = logging.updatePhotoDescription(description)
     fun updatePhotoPlace(place: String) = logging.updatePhotoPlace(place)
     fun confirmPhotoDescription() = logging.confirmPhotoDescription()
@@ -863,13 +980,22 @@ class AppViewModel(
     fun foodDetail(id: Long): Flow<TodayFoodEntry?> = flow {
         if (id <= 0L) return@flow
         val log = repository.foodLog(id) ?: return@flow
-        val siblings = log.entryGroupId
-            ?.let { repository.logsByEntryGroup(it) }
-            .orEmpty()
-            .ifEmpty { listOf(log) }
-        emit(
-            siblings.toGroupedTodayEntries(currentLanguage(), zoneId).firstOrNull { it.id == id }
-                ?: log.toTodayEntry(zoneId),
+        val group = log.entryGroupId
+        if (group == null) {
+            emit(log.toTodayEntry(zoneId))
+            return@flow
+        }
+        // Opened by its first product, the entry is the whole meal and stays it while plates
+        // come and go. Any other product of the meal is shown on its own.
+        val wholeMeal = repository.logsByEntryGroup(group).firstOrNull()?.id == id
+        emitAll(
+            repository.observeEntryGroup(group).map { logs ->
+                if (wholeMeal) {
+                    logs.toGroupedTodayEntries(currentLanguage(), zoneId).firstOrNull()
+                } else {
+                    logs.firstOrNull { it.id == id }?.toTodayEntry(zoneId)
+                }
+            },
         )
     }.flowOn(Dispatchers.IO)
 

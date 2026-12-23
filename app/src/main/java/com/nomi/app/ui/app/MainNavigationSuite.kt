@@ -1,5 +1,6 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.ui.logging.PhotoDraftActions
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -75,6 +76,8 @@ internal fun MainNavigationSuite(
     onMicronutrients: () -> Unit,
     onAiSettings: () -> Unit,
     onTrips: () -> Unit,
+    onPhotoSettings: () -> Unit,
+    photoActions: PhotoDraftActions,
     onOpenTrip: (Long) -> Unit,
     onHealth: () -> Unit,
     onReminder: (Int, Boolean) -> Unit,
@@ -162,6 +165,7 @@ internal fun MainNavigationSuite(
                         onVoiceTranscription = onVoiceTranscription,
                         onPhotoDescriptionChanged = viewModel::updatePhotoDescription,
                         onPhotoPlaceChanged = viewModel::updatePhotoPlace,
+                        photoActions = photoActions,
                         onConfirmPhotoDescription = viewModel::confirmPhotoDescription,
                         aiSetupNeeded = aiSetupNeeded,
                         onOpenAiSettings = { haptics.selected(); onAiSettings() },
@@ -208,6 +212,7 @@ internal fun MainNavigationSuite(
                         onMicronutrients = { haptics.selected(); onMicronutrients() },
                         onAi = { haptics.selected(); onAiSettings() },
                         onTrips = { haptics.selected(); onTrips() },
+                        onPhotos = { haptics.selected(); onPhotoSettings() },
                         onHealthConnect = { haptics.selected(); onHealth() },
                         onReminderChanged = { index, enabled -> haptics.toggled(); onReminder(index, enabled) },
                         onReminderTimeChanged = { index, hour, minute ->

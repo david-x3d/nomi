@@ -7,12 +7,15 @@ import com.nomi.app.ai.model.AiRuntimeCredential
 import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.FoodEditClassification
+import com.nomi.app.ai.model.LeftoverResult
 import com.nomi.app.ai.model.MenuScanResult
 import com.nomi.app.ai.model.NutritionLabelReading
 import com.nomi.app.ai.model.ParsedFoodIntent
 import com.nomi.app.ai.model.PortionAdjustment
 import com.nomi.app.ai.model.PortionContext
+import com.nomi.app.ai.model.ServedFood
 import com.nomi.app.ai.model.VisionFoodResult
+import com.nomi.app.ai.model.VisionImage
 import com.nomi.app.ai.prompt.AiPrompts
 import com.nomi.app.ai.provider.FoodEditClassificationProvider
 import com.nomi.app.ai.provider.FoodParsingProvider
@@ -20,6 +23,7 @@ import com.nomi.app.ai.provider.MenuVisionProvider
 import com.nomi.app.ai.provider.NutritionEstimateProvider
 import com.nomi.app.ai.provider.NutritionLabelProvider
 import com.nomi.app.ai.provider.NutritionResearchProvider
+import com.nomi.app.ai.provider.PlateVisionProvider
 import com.nomi.app.ai.provider.PortionAdjustmentProvider
 import com.nomi.app.ai.provider.VisionFoodProvider
 import com.nomi.app.ai.validation.AiResponseValidator
@@ -58,6 +62,7 @@ class OpenAiCompatibleProviders(
     FoodEditClassificationProvider,
     NutritionLabelProvider,
     VisionFoodProvider,
+    PlateVisionProvider,
     MenuVisionProvider {
 
     /** A trip decides the market a food is looked up in; otherwise the phone's region does. */
@@ -317,18 +322,61 @@ class OpenAiCompatibleProviders(
         return AiResponseValidator.validate(reading)
     }
 
-    override suspend fun identifyFood(imageBytes: ByteArray, mediaType: String): VisionFoodResult {
-        require(imageBytes.isNotEmpty()) { "The selected image is empty" }
+    override suspend fun identifyFood(imageBytes: ByteArray, mediaType: String): VisionFoodResult =
+        identifyPlate(VisionImage(imageBytes, mediaType))
+
+    override suspend fun measureLeftovers(
+        after: VisionImage,
+        before: VisionImage?,
+        served: List<ServedFood>,
+        references: List<String>,
+    ): LeftoverResult {
+        require(served.isNotEmpty()) { "The plate has no foods to compare" }
+        val images = listOfNotNull(before, after)
+        val result: LeftoverResult = retryingUnreadableAnswer {
+            client.json.decodeFromString(
+                client.completeVisionJson(
+                    config = visionConfig,
+                    credential = visionCredential(),
+                    systemPrompt = AiPrompts.measureLeftovers(hasBefore = before != null, references = references),
+                    prompt = client.json.encodeToString(served),
+                    base64Image = images.first().base64(),
+                    moreImages = images.drop(1).map { it.base64() },
+                    mediaType = after.mediaType,
+                    imageDetail = "auto",
+                    defaultReasoningEffort = "low",
+                ),
+            )
+        }
+        return AiResponseValidator.validate(result, served)
+    }
+
+    private fun VisionImage.base64(): String {
+        require(bytes.isNotEmpty()) { "The selected image is empty" }
+        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+
+    override suspend fun identifyPlate(
+        plate: VisionImage,
+        side: VisionImage?,
+        references: List<String>,
+    ): VisionFoodResult {
         val languageCode = Locale.getDefault().language.takeIf(String::isNotBlank)
         val visionResult: VisionFoodResult = retryingUnreadableAnswer {
             client.json.decodeFromString(
                 client.completeVisionJson(
                     config = visionConfig,
                     credential = visionCredential(),
-                    systemPrompt = AiPrompts.identifyFoodFromPhoto(languageCode, tripCountry?.let(::countryNameInEnglish)),
+                    systemPrompt = AiPrompts.identifyFoodFromPhoto(
+                        languageCode = languageCode,
+                        travelCountry = tripCountry?.let(::countryNameInEnglish),
+                        hasSidePhoto = side != null,
+                        references = references,
+                    ),
                     prompt = "Identify every food, drink, sauce, and visible portion in this meal photo and return strict JSON.",
-                    base64Image = Base64.encodeToString(imageBytes, Base64.NO_WRAP),
-                    mediaType = mediaType,
+                    base64Image = plate.base64(),
+                    moreImages = listOfNotNull(side?.base64()),
+                    mediaType = plate.mediaType,
                     imageDetail = "auto",
                     defaultReasoningEffort = "low",
                 ),

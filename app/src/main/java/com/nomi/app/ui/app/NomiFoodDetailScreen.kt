@@ -1,5 +1,9 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.ui.photos.PlateCard
+import com.nomi.app.ui.photos.PlateActions
+import com.nomi.app.ui.photos.AddPlateButton
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -117,6 +121,8 @@ fun NomiFoodDetailScreen(
     onDuplicate: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    plates: List<MealPlate> = emptyList(),
+    plateActions: PlateActions = PlateActions(),
 ) {
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -161,6 +167,8 @@ fun NomiFoodDetailScreen(
         } else {
             NutritionContent(
                 entry = entry,
+                plates = plates,
+                plateActions = plateActions,
                 enabledMicronutrients = enabledMicronutrients,
                 modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             )
@@ -351,6 +359,8 @@ private fun detailTileColor(): Color = nomiCardContainerColor()
 @Composable
 private fun NutritionContent(
     entry: TodayFoodEntry,
+    plates: List<MealPlate>,
+    plateActions: PlateActions,
     enabledMicronutrients: List<Micronutrient>,
     modifier: Modifier = Modifier,
 ) {
@@ -368,6 +378,12 @@ private fun NutritionContent(
                 entry = entry,
                 enabledMicronutrients = enabledMicronutrients,
             )
+        }
+        itemsIndexed(plates, key = { _, plate -> plate.id }) { index, plate ->
+            PlateCard(plate, number = index + 1, count = plates.size, actions = plateActions)
+        }
+        if (plates.isNotEmpty()) {
+            item(key = "add-plate") { AddPlateButton(plateActions.onAddPlate) }
         }
         if (entry.isEstimated || entry.confidence != null) {
             item(key = "explanation") { EstimateExplanationCard(entry) }

@@ -1,5 +1,6 @@
 package com.nomi.app.ui.settings
 
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -87,6 +88,7 @@ fun SettingsScreen(
     onMicronutrients: () -> Unit,
     onAi: () -> Unit,
     onTrips: () -> Unit,
+    onPhotos: () -> Unit,
     onHealthConnect: () -> Unit,
     onReminderChanged: (Int, Boolean) -> Unit,
     onReminderTimeChanged: (index: Int, hour: Int, minute: Int) -> Unit,
@@ -158,6 +160,15 @@ fun SettingsScreen(
                     supporting = state.activeTripName
                         ?: nomiString("Keep your streak and hold your weight while you're away"),
                     onClick = onTrips,
+                    iconColor = MaterialTheme.colorScheme.primary,
+                )
+                },
+                {
+                SettingsLink(
+                    icon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null) },
+                    title = nomiString("Meal photos"),
+                    supporting = nomiString("Reference objects for better portions"),
+                    onClick = onPhotos,
                     iconColor = MaterialTheme.colorScheme.primary,
                 )
                 },

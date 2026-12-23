@@ -71,6 +71,14 @@ data class FoodLogEntity(
     @ColumnInfo(name = "zone_id") val zoneId: String,
     @ColumnInfo(name = "created_at_epoch_millis") val createdAtEpochMillis: Long,
     @ColumnInfo(name = "updated_at_epoch_millis") val updatedAtEpochMillis: Long,
+    /** The photographed plate this food was on; plates of one meal share [entryGroupId]. */
+    @ColumnInfo(name = "plate_id") val plateId: String? = null,
+    /** A [ServedPortion] as JSON once leftovers were taken off, otherwise null. */
+    @ColumnInfo(name = "served_json") val servedJson: String? = null,
+    /** What was left, in grams or in [unit] when the weight is unknown. */
+    @ColumnInfo(name = "leftover_amount") val leftoverAmount: Double? = null,
+    /** The eaten amount was typed in after leftovers were taken off and is final. */
+    @ColumnInfo(name = "amount_set_by_hand", defaultValue = "0") val amountSetByHand: Boolean = false,
 )
 
 @Entity(
@@ -233,4 +241,8 @@ data class PendingFoodLogEntity(
     @ColumnInfo(name = "attempt_count") val attemptCount: Int = 0,
     @ColumnInfo(name = "created_at_epoch_millis") val createdAtEpochMillis: Long,
     @ColumnInfo(name = "updated_at_epoch_millis") val updatedAtEpochMillis: Long,
+    /** What has to be done with the entry; one of the PendingLoggingKind names. */
+    @ColumnInfo(defaultValue = "TEXT") val kind: String = "TEXT",
+    /** The photos of a PHOTO or LEFTOVER entry, a PhotoJob as JSON. */
+    @ColumnInfo(name = "photo_json") val photoJson: String? = null,
 )

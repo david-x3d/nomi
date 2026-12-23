@@ -1,5 +1,7 @@
 package com.nomi.app
 
+import kotlinx.coroutines.launch
+import com.nomi.app.integration.photos.removeOrphanedPhotos
 import android.app.Application
 import com.nomi.app.di.AppContainer
 import com.nomi.app.integration.wear.WearDataPublisher
@@ -20,5 +22,8 @@ class NomiApplication : Application() {
         NomiWidgetUpdater.install(this, applicationScope)
         WearDataPublisher.install(this, applicationScope)
         container.pendingLoggingManager.install()
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching { removeOrphanedPhotos(container.repository, container.mealPhotoStore) }
+        }
     }
 }

@@ -26,6 +26,7 @@ internal suspend fun NomiDatabase.readBackupPayload(
         weightEntries = queryRows("weight_entries") { readWeightEntry() },
         aiUsageEvents = queryRows("ai_usage_events") { readAiUsageEvent() },
         trips = queryRows("trips") { readTrip() },
+        referenceObjects = queryRows("reference_objects") { readReferenceObject() },
     )
 }
 
@@ -58,6 +59,7 @@ internal suspend fun NomiDatabase.replaceWith(payload: BackupPayloadV1) {
             "nutrition_plans",
             "user_profiles",
             "trips",
+            "reference_objects",
         ).forEach { table -> db.execSQL("DELETE FROM $table") }
 
         val profileDao = profilePlanDao()
@@ -89,6 +91,11 @@ internal suspend fun NomiDatabase.replaceWith(payload: BackupPayloadV1) {
             aiUsageEventDao().insertAll(payload.aiUsageEvents.map { it.toEntity() })
         }
         if (payload.trips.isNotEmpty()) tripDao().insertAll(payload.trips.map { it.toEntity() })
+        if (payload.referenceObjects.isNotEmpty()) {
+            mealPhotoDao().upsertReferenceObjects(payload.referenceObjects.map { it.toEntity() })
+        }
+        // meal_photos stays: the photos are only on this phone, and restoring its own backup
+        // must not lose them. MealPhotoCleaner removes those whose foods did not come back.
     }
 }
 
@@ -168,6 +175,14 @@ private fun Cursor.readTrip(): BackupTripV1 = BackupTripV1(
     updatedAtEpochMillis = long("updated_at_epoch_millis"),
 )
 
+private fun Cursor.readReferenceObject(): BackupReferenceObjectV1 = BackupReferenceObjectV1(
+    id = long("id"),
+    name = string("name"),
+    widthMm = double("width_mm"),
+    heightMm = nullableDouble("height_mm"),
+    createdAtEpochMillis = long("created_at_epoch_millis"),
+)
+
 private fun Cursor.readFoodServing(): BackupFoodServingV1 = BackupFoodServingV1(
     id = long("id"),
     foodId = long("food_id"),
@@ -226,6 +241,10 @@ private fun Cursor.readFoodLog(): BackupFoodLogV1 = BackupFoodLogV1(
     zoneId = string("zone_id"),
     createdAtEpochMillis = long("created_at_epoch_millis"),
     updatedAtEpochMillis = long("updated_at_epoch_millis"),
+    plateId = nullableString("plate_id"),
+    servedJson = nullableString("served_json"),
+    leftoverAmount = nullableDouble("leftover_amount"),
+    amountSetByHand = boolean("amount_set_by_hand"),
 )
 
 private fun Cursor.readSavedMeal(): BackupSavedMealV1 = BackupSavedMealV1(

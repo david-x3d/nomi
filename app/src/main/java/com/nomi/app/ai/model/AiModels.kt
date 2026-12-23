@@ -277,6 +277,41 @@ data class QuantityResolutionMetadata(
 data class VisionFoodResult(
     val items: List<VisionFoodItem>,
     val notes: List<String> = emptyList(),
+    /** The one amount the photo cannot settle, if any. The app decides whether to ask it. */
+    val question: PhotoAmountQuestion? = null,
+)
+
+/** A question whose every answer is an amount of one listed food, so it needs no second lookup. */
+@Serializable
+data class PhotoAmountQuestion(
+    /** Zero-based position in [VisionFoodResult.items]. */
+    val item: Int,
+    val text: String,
+    val options: List<PhotoAmountOption>,
+)
+
+@Serializable
+data class PhotoAmountOption(
+    val label: String,
+    /** Total grams of the food if this answer is right; 0 when it was not there at all. */
+    val grams: Double,
+)
+
+/** One picture for the vision model, already re-encoded and free of metadata. */
+class VisionImage(val bytes: ByteArray, val mediaType: String = "image/jpeg")
+
+/** What was on the plate, in the unit its leftovers should be measured in. */
+@Serializable
+data class ServedFood(val index: Int, val name: String, val servedAmount: Double, val unit: String)
+
+@Serializable
+data class LeftoverResult(val items: List<LeftoverItem>)
+
+@Serializable
+data class LeftoverItem(
+    val index: Int,
+    /** In the unit the food was served in; null when the photo cannot tell. */
+    val leftoverAmount: Double? = null,
 )
 
 /** Structured text read from one photographed restaurant-menu page. */

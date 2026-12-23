@@ -1,11 +1,13 @@
 package com.nomi.app.data.local.entity
 
 import androidx.room.ColumnInfo
+import kotlinx.serialization.Serializable
 
 /**
  * Nutrition values use kcal, grams, and milligrams consistently throughout storage.
  * A containing entity decides whether these values describe 100 g or a concrete portion.
  */
+@Serializable
 data class NutritionValues(
     @ColumnInfo(name = "calories_kcal") val caloriesKcal: Double = 0.0,
     @ColumnInfo(name = "protein_grams") val proteinGrams: Double = 0.0,

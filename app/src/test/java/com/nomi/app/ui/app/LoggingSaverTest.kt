@@ -45,6 +45,24 @@ class LoggingSaverTest {
     }
 
     @Test
+    fun `a photographed plate stays with its foods and joins the meal it belongs to`() = runBlocking {
+        val plate = com.nomi.app.domain.photo.PhotoJob("plate-2", emptyList(), groupId = "meal")
+        var written = emptyList<FoodLogEntity>()
+        var attached: String? = null
+        val saver = LoggingSaver(
+            { _, _ -> null }, { _, _ -> null }, { rows, _ -> written = rows; listOf(1) },
+            attachPhotos = { job, date -> attached = "${job.plateId} $date" },
+        )
+        saver.saveAnalysis(
+            FoodAnalysis(listOf(testAnalyzedItem())), MealCategory.LUNCH,
+            LoggingSaveContext(testLogDestination, groupId = "meal", plate = plate),
+        )
+        assertEquals("plate-2", written.single().plateId)
+        assertEquals("meal", written.single().entryGroupId)
+        assertEquals("plate-2 $testLogDate", attached)
+    }
+
+    @Test
     fun `an invalid analysis is rejected before caching or writing`() {
         var wrote = false
         val saver = LoggingSaver({ _, _ -> error("Must validate first") }, { _, _ -> null }, { _, _ -> wrote = true; emptyList() })

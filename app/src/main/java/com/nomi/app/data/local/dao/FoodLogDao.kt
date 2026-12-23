@@ -48,6 +48,15 @@ interface FoodLogDao {
     )
     suspend fun logsByEntryGroupId(entryGroupId: String): List<FoodLogEntity>
 
+    @Query("SELECT * FROM food_logs WHERE entry_group_id = :entryGroupId ORDER BY logged_at_epoch_millis, id")
+    fun observeEntryGroup(entryGroupId: String): Flow<List<FoodLogEntity>>
+
+    @Query("SELECT * FROM food_logs WHERE plate_id = :plateId ORDER BY logged_at_epoch_millis, id")
+    suspend fun logsByPlateId(plateId: String): List<FoodLogEntity>
+
+    @Query("SELECT DISTINCT plate_id FROM food_logs WHERE plate_id IS NOT NULL")
+    suspend fun plateIds(): List<String>
+
     @Transaction
     @Query("SELECT * FROM food_logs WHERE id = :id LIMIT 1")
     suspend fun logWithCatalogReference(id: Long): FoodLogWithCatalogReference?

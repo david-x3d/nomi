@@ -5,10 +5,17 @@ import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.ParsedFoodIntent
 import com.nomi.app.ai.model.ParsedFoodItem
+import com.nomi.app.ai.model.PhotoAmountOption
+import com.nomi.app.ai.model.VisionImage
 import com.nomi.app.ai.validation.ServingNutritionNormalizer
+import com.nomi.app.data.local.entity.MealPhotoRole
 import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.data.remote.openfoodfacts.BarcodeProduct
 import com.nomi.app.data.repository.NomiRepository
+import com.nomi.app.domain.photo.PhotoJob
+import com.nomi.app.domain.photo.PlatePhoto
+import com.nomi.app.domain.photo.questionWorthAsking
+import com.nomi.app.domain.photo.withAnsweredGrams
 import com.nomi.app.domain.usecase.NutritionRoute
 import com.nomi.app.ui.capture.BarcodeAmountSupport
 import com.nomi.app.ui.capture.ScanAmountUiState
@@ -17,6 +24,7 @@ import com.nomi.app.ui.logging.FoodLoggingUiState
 import com.nomi.app.ui.logging.toPhotoMealDescription
 import com.nomi.app.ui.logging.toPhotoParsedItem
 import com.nomi.app.ui.today.MealCategory
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,11 +42,15 @@ internal class CaptureLoggingController(
     private val defaultMealCategory: () -> MealCategory,
     private val currentLanguage: () -> NomiLanguage,
     private val findBarcodeProduct: suspend (String) -> BarcodeProduct?,
-    private val startCapture: () -> LoggingRequest,
+    private val startCapture: (LogDestination?) -> LoggingRequest,
     private val beginRequest: () -> LoggingRequest,
     private val interpret: suspend (String) -> ParsedFoodIntent,
     private val researchNutrition: suspend (ParsedFoodIntent, LoggingRequest) -> FoodAnalysis,
     private val saveScannedFood: (LoggingRequest, AnalyzedFoodItem, MealCategory, String) -> Unit,
+    private val plates: PlatePhotos,
+    /** Clears the page once the plate waits in the queue. */
+    private val photoQueued: suspend () -> Unit,
+    private val notify: suspend (String) -> Unit,
 ) {
     private data class PendingScan(
         val request: LoggingRequest,
@@ -62,7 +74,7 @@ internal class CaptureLoggingController(
      * Prefill the package serving where available and let the user confirm the amount.
      */
     fun analyzeNutritionLabel(bytes: ByteArray, mediaType: String) {
-        val request = startCapture()
+        val request = startCapture(null)
         val category = defaultMealCategory()
         requests.launch(request) {
             draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.FINDING_NUTRITION)
@@ -90,40 +102,132 @@ internal class CaptureLoggingController(
      * Research is the expensive half in both money and seconds, so it does not start until the
      * user has agreed the photo was read correctly. Recognition mistakes are cheap to fix as
      * words and expensive to fix as nutrition.
+     *
+     * The photo is kept, because the leftovers are compared with it later. [meal] is set when
+     * this is one more plate of a meal that is already logged.
      */
-    fun analyzePhoto(bytes: ByteArray, mediaType: String) {
-        val request = startCapture()
+    fun analyzePhoto(bytes: ByteArray, meal: PlateTarget? = null, buffet: Boolean = false) {
+        val request = startCapture(meal?.destination)
         requests.launch(request) {
-            val category = defaultMealCategory()
+            draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.UNDERSTANDING_MEAL)
             runCatching {
-                draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.UNDERSTANDING_MEAL)
-                providers.withProvider(ProviderPipeline.VISION, request.tripCountry) { it.identifyFood(bytes, mediaType) }
-            }.onSuccess { vision ->
-                if (!requests.isCurrent(request)) return@onSuccess
-                val recognized = vision.items.map { it.toPhotoParsedItem() }
-                val description = recognized.toPhotoMealDescription()
-                debug.recordRoute(
-                    route = NutritionRoute.PHOTO_DESCRIPTION,
-                    decision = NutritionRoute.Decision.DIRECT,
-                    detail = "Photo described by the vision model; no nutrition looked up yet",
+                draft.plate = PhotoJob(
+                    plateId = UUID.randomUUID().toString(),
+                    photos = listOf(PlatePhoto(plates.store(bytes), MealPhotoRole.MEAL)),
+                    groupId = meal?.groupId,
+                    mealCategory = meal?.category?.name,
+                    buffet = buffet,
                 )
-                draft.lastLoggingText = description
-                draft.mutableLoggingState.value = FoodLoggingUiState.PhotoReview(
-                    description = description,
-                    recognizedDescription = description,
-                    recognizedItems = recognized,
-                    mealCategory = category,
-                    notes = (vision.notes + vision.items.mapNotNull { item ->
-                        item.weightEstimationBasis?.takeIf(String::isNotBlank)?.let { "${item.name}: $it" }
-                    }).distinct(),
+                if (!queueWhenOffline(request, "")) readPlate(request)
+            }.onFailure { failPhoto(request, it) }
+        }.invokeOnCompletion { bytes.fill(0) }
+    }
+
+    /** Reads a plate that waited in the offline queue. */
+    fun analyzeQueuedPhoto(job: PhotoJob) {
+        val request = startCapture(null)
+        draft.plate = job
+        requests.launch(request) {
+            draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.UNDERSTANDING_MEAL)
+            runCatching { readPlate(request) }.onFailure { failPhoto(request, it) }
+        }
+    }
+
+    /**
+     * Reads the plate again with a second photo from the side, which shows how high the food is
+     * piled. If that fails, the review stays as it was: the side photo is a bonus.
+     */
+    fun addSidePhoto(bytes: ByteArray) {
+        val previous = draft.mutableLoggingState.value as? FoodLoggingUiState.PhotoReview ?: return
+        val before = draft.plate ?: return
+        val request = beginRequest()
+        requests.launch(request) {
+            draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
+                AiProcessingStage.UNDERSTANDING_MEAL,
+                originalText = previous.description,
+            )
+            val side = runCatching { PlatePhoto(plates.store(bytes), MealPhotoRole.SIDE) }.getOrNull()
+            runCatching {
+                draft.plate = before.copy(
+                    photos = before.photos.filter { it.role != MealPhotoRole.SIDE } +
+                        (side ?: error("Nomi couldn't store that photo.")),
                 )
+                readPlate(request, previous)
+                plates.delete(before.photos.filter { it.role == MealPhotoRole.SIDE }.map(PlatePhoto::fileName))
             }.onFailure { error ->
+                side?.let { plates.delete(listOf(it.fileName)) }
                 if (error is CancellationException) throw error
                 if (!requests.isCurrent(request)) return@onFailure
-                draft.mutableLoggingState.value = FoodLoggingUiState.Error(error.safeAiMessage(), canRetry = false)
+                draft.plate = before
+                draft.mutableLoggingState.value = previous
+                notify(error.safeAiMessage())
             }
+        }.invokeOnCompletion { bytes.fill(0) }
+    }
+
+    private suspend fun readPlate(request: LoggingRequest, previous: FoodLoggingUiState.PhotoReview? = null) {
+        val job = checkNotNull(draft.plate)
+        val plate = plates.read(job, MealPhotoRole.MEAL) ?: error("The photo is no longer on this phone.")
+        val side = plates.read(job, MealPhotoRole.SIDE)
+        val references = plates.references()
+        val vision = providers.withProvider(ProviderPipeline.VISION, request.tripCountry) {
+            it.identifyPlate(VisionImage(plate), side?.let(::VisionImage), references)
         }
-        .invokeOnCompletion { bytes.fill(0) }
+        if (!requests.isCurrent(request)) return
+        val recognized = vision.items.map { it.toPhotoParsedItem() }
+        val description = recognized.toPhotoMealDescription()
+        debug.recordRoute(
+            route = NutritionRoute.PHOTO_DESCRIPTION,
+            decision = NutritionRoute.Decision.DIRECT,
+            detail = "Photo described by the vision model; no nutrition looked up yet",
+        )
+        val review = FoodLoggingUiState.PhotoReview(
+            description = description,
+            recognizedDescription = description,
+            recognizedItems = recognized,
+            mealCategory = job.mealCategory?.toMealCategory() ?: defaultMealCategory(),
+            notes = (vision.notes + vision.items.mapNotNull { item ->
+                item.weightEstimationBasis?.takeIf(String::isNotBlank)?.let { "${item.name}: $it" }
+            }).distinct(),
+            hasSidePhoto = side != null,
+            question = vision.question,
+        ).let { if (previous == null) it else it.withCorrectionsFrom(previous) }
+        draft.lastLoggingText = review.description
+        draft.mutableLoggingState.value = review
+    }
+
+    private suspend fun failPhoto(request: LoggingRequest, error: Throwable) {
+        if (error is CancellationException) throw error
+        if (!requests.isCurrent(request) || queueWhenOffline(request, "")) return
+        draft.mutableLoggingState.value = FoodLoggingUiState.Error(error.safeAiMessage(), canRetry = false)
+    }
+
+    /** Without a connection the plate goes to the queue, which finishes it on its own. */
+    private suspend fun queueWhenOffline(request: LoggingRequest, text: String): Boolean {
+        val job = draft.plate ?: return false
+        if (!plates.queueWhenOffline(job, text, request.destination.date)) return false
+        draft.plate = null
+        photoQueued()
+        return true
+    }
+
+    fun setPhotoAmount(index: Int, amount: Double) {
+        val current = draft.mutableLoggingState.value as? FoodLoggingUiState.PhotoReview ?: return
+        draft.mutableLoggingState.value = current.withAmountSetByHand(index, amount)
+    }
+
+    /** Null skips the question; either way it is not asked again. */
+    fun answerPhotoQuestion(option: PhotoAmountOption?) {
+        val current = draft.mutableLoggingState.value as? FoodLoggingUiState.Preview ?: return
+        val question = current.question ?: return
+        draft.mutableLoggingState.value = current.copy(
+            question = null,
+            analysis = if (option == null) {
+                current.analysis
+            } else {
+                current.analysis.withAnsweredGrams(question.item, option.grams)
+            },
+        )
     }
 
     fun updatePhotoDescription(description: String) {
@@ -150,12 +254,14 @@ internal class CaptureLoggingController(
 
         val request = beginRequest()
         val place = review.place.trim().takeIf(String::isNotBlank)
+        draft.plate = draft.plate?.copy(place = place)
         draft.lastLoggingText = description
         draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
             AiProcessingStage.UNDERSTANDING_MEAL,
             originalText = description,
         )
         requests.launch(request) {
+            if (queueWhenOffline(request, description)) return@launch
             runCatching {
                 val items = if (review.isEdited || review.recognizedItems.isEmpty()) {
                     interpret(description).items
@@ -224,10 +330,16 @@ internal class CaptureLoggingController(
                     analysis,
                     review.mealCategory,
                     originalText = describedFoods,
+                    question = review.question
+                        .takeUnless {
+                            review.isEdited || it?.item in review.amountsSetByHand ||
+                                analysis.items.size != review.recognizedItems.size
+                        }
+                        .let(analysis::questionWorthAsking),
                 )
             }.onFailure { error ->
                 if (error is CancellationException) throw error
-                if (!requests.isCurrent(request)) return@onFailure
+                if (!requests.isCurrent(request) || queueWhenOffline(request, description)) return@onFailure
                 draft.mutableLoggingState.value = FoodLoggingUiState.Error(
                     error.safeAiMessage(),
                     canRetry = false,
@@ -238,7 +350,7 @@ internal class CaptureLoggingController(
     }
 
     fun lookupBarcode(barcode: String) {
-        val request = startCapture()
+        val request = startCapture(null)
         val category = defaultMealCategory()
         requests.launch(request) {
             draft.mutableLoggingState.value = FoodLoggingUiState.Processing(AiProcessingStage.FINDING_NUTRITION)

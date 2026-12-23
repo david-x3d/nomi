@@ -83,6 +83,19 @@ class BackupValidatorTest {
     }
 
     @Test
+    fun referenceObjectsSurviveABackupAndBrokenOnesAreRefused() {
+        val fork = BackupReferenceObjectV1(1, "Fork", 25.0, 195.0, 1L)
+        val json = NomiBackupService.strictBackupJson()
+        val written = json.encodeToString(BackupEnvelopeV1.serializer(), envelope(emptyPayload().copy(referenceObjects = listOf(fork))))
+        val restored = json.decodeFromString(BackupEnvelopeV1.serializer(), written)
+        BackupValidator.validate(restored)
+        assertEquals(195.0, restored.payload.referenceObjects.single().heightMm!!, 0.0)
+        assertThrows(BackupValidationException::class.java) {
+            BackupValidator.validate(envelope(emptyPayload().copy(referenceObjects = listOf(fork.copy(widthMm = 0.0)))))
+        }
+    }
+
+    @Test
     fun aBrokenTripIsRefusedBeforeImport() {
         listOf(
             trip.copy(endDate = "2026-08-01"),

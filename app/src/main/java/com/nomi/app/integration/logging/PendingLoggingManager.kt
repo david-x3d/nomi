@@ -6,7 +6,15 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
+import com.nomi.app.ai.model.ServedFood
+import com.nomi.app.ai.model.VisionImage
+import com.nomi.app.data.local.entity.MealPhotoRole
+import com.nomi.app.data.preferences.ProviderPipeline
 import com.nomi.app.di.AppContainer
+import com.nomi.app.domain.photo.PhotoJob
+import com.nomi.app.domain.photo.PlatePhoto
+import com.nomi.app.domain.photo.leftoverUnit
+import com.nomi.app.domain.photo.servedAmountForLeftovers
 import com.nomi.app.domain.travel.foodCountryOn
 import com.nomi.app.ui.app.AiDebugRecorder
 import com.nomi.app.ui.app.AiProviderAccess
@@ -14,7 +22,9 @@ import com.nomi.app.ui.app.AppEvent
 import com.nomi.app.ui.app.FoodLoggingCoordinator
 import com.nomi.app.ui.app.LocalFoodCatalog
 import com.nomi.app.ui.app.LogDestination
+import com.nomi.app.ui.app.PlatePhotos
 import com.nomi.app.ui.app.defaultMealCategory
+import com.nomi.app.ui.app.safeAiMessage
 import com.nomi.app.ui.localization.NomiLanguage
 import com.nomi.app.ui.localization.NomiTranslations
 import com.nomi.app.ui.logging.FoodLoggingUiState
@@ -49,6 +59,14 @@ object PendingLoggingStatus {
     const val QUEUED_OFFLINE = "QUEUED_OFFLINE"
     const val PROCESSING = "PROCESSING"
     const val FAILED = "FAILED"
+}
+
+object PendingLoggingKind {
+    const val TEXT = "TEXT"
+    /** A photographed plate that is not in the diary yet. */
+    const val PHOTO = "PHOTO"
+    /** What was left on a plate that is. */
+    const val LEFTOVER = "LEFTOVER"
 }
 
 /**
@@ -114,6 +132,47 @@ class PendingLoggingManager(
     ): Long {
         val trimmed = text.trim()
         require(trimmed.isNotBlank()) { "Meal text cannot be blank" }
+        return enqueue(trimmed, method, localDate)
+    }
+
+    /** Queues a photographed plate. [text] describes it, or is blank when nobody read it yet. */
+    suspend fun submitPhoto(job: PhotoJob, text: String, localDate: LocalDate): Long =
+        enqueue(
+            text.trim().ifBlank { NomiTranslations.translate("Meal photo", language()) },
+            AddFoodMethod.PHOTO,
+            localDate,
+            PendingLoggingKind.PHOTO,
+            job,
+        )
+
+    /** Queues a leftover photo. A newer one for the same plate takes the place of an older one. */
+    suspend fun submitLeftovers(plateId: String, fileName: String, name: String, localDate: LocalDate): Long {
+        cancelLeftovers(plateId)
+        return enqueue(
+            NomiTranslations.translate("Leftovers", language()) + ": " + name,
+            AddFoodMethod.PHOTO,
+            localDate,
+            PendingLoggingKind.LEFTOVER,
+            PhotoJob(plateId, listOf(PlatePhoto(fileName, MealPhotoRole.LEFTOVER))),
+        )
+    }
+
+    suspend fun cancelLeftovers(plateId: String) {
+        repository.allPendingFoodLogs.first()
+            .filter { it.kind == PendingLoggingKind.LEFTOVER && PhotoJob.decode(it.photoJson)?.plateId == plateId }
+            .forEach { remove(it.id) }
+    }
+
+    private suspend fun language(): NomiLanguage =
+        NomiLanguage.fromTag(repository.preferences.first().languageTag) ?: NomiLanguage.matching(Locale.getDefault())
+
+    private suspend fun enqueue(
+        text: String,
+        method: AddFoodMethod,
+        localDate: LocalDate,
+        kind: String = PendingLoggingKind.TEXT,
+        job: PhotoJob? = null,
+    ): Long {
         val now = System.currentTimeMillis()
         val online = refreshOnlineState()
         val initialStatus = if (online) {
@@ -124,7 +183,7 @@ class PendingLoggingManager(
         val id = repository.enqueuePendingFoodLog(
             PendingFoodLogEntity(
                 localDate = localDate.toString(),
-                inputText = trimmed,
+                inputText = text,
                 inputMethod = method.name,
                 status = initialStatus,
                 stageLabel = if (online) "UNDERSTANDING_MEAL" else null,
@@ -132,6 +191,8 @@ class PendingLoggingManager(
                 attemptCount = 0,
                 createdAtEpochMillis = now,
                 updatedAtEpochMillis = now,
+                kind = kind,
+                photoJson = job?.encoded(),
             ),
         )
         if (online) {
@@ -171,9 +232,15 @@ class PendingLoggingManager(
     fun cancel(id: Long) {
         cancelledIds.add(id)
         workers.cancel(id)
-        scope.launch {
-            repository.deletePendingFoodLog(id)
-        }
+        scope.launch { remove(id) }
+    }
+
+    /** Drops an entry together with the photos only it was holding. */
+    private suspend fun remove(id: Long) {
+        cancelledIds.add(id)
+        workers.cancel(id)
+        val photos = PhotoJob.decode(repository.pendingFoodLogById(id)?.photoJson)?.photos.orEmpty()
+        if (repository.deletePendingFoodLog(id)) container.mealPhotoStore.delete(photos.map(PlatePhoto::fileName))
     }
 
     private fun triggerDrain() {
@@ -227,11 +294,12 @@ class PendingLoggingManager(
         val date = runCatching { LocalDate.parse(entry.localDate) }.getOrElse { LocalDate.now() }
         val zone = ZoneId.systemDefault()
         val method = AddFoodMethod.entries.firstOrNull { it.name == entry.inputMethod } ?: AddFoodMethod.TYPE
-        val language = NomiLanguage.fromTag(repository.preferences.first().languageTag)
-            ?: NomiLanguage.matching(Locale.getDefault())
+        val language = language()
+        val job = PhotoJob.decode(entry.photoJson)
         val groupId = java.util.UUID.randomUUID().toString()
         val result = try {
             withTimeoutOrNull(ENTRY_TIMEOUT_MILLIS) {
+                if (entry.kind == PendingLoggingKind.LEFTOVER) return@withTimeoutOrNull takeLeftoversOff(checkNotNull(job))
                 runHeadlessCoordinator(
                     entryId = entry.id,
                     groupId = groupId,
@@ -240,6 +308,7 @@ class PendingLoggingManager(
                     date = date,
                     zone = zone,
                     language = language,
+                    job = job,
                 )
             } ?: Outcome.Error(
                 message = NomiTranslations.translate("The request took too long. Try again.", language),
@@ -263,9 +332,10 @@ class PendingLoggingManager(
         when (result) {
             Outcome.Saved -> {
                 repository.deletePendingFoodLog(entry.id)
+                if (entry.kind == PendingLoggingKind.LEFTOVER) return
                 val addedKcal = runCatching {
                     repository.dayLogs(date.toString()).first()
-                        .filter { it.entryGroupId == groupId }
+                        .filter { if (job != null) it.plateId == job.plateId else it.entryGroupId == groupId }
                         .sumOf { it.nutritionSnapshot.caloriesKcal }
                         .coerceAtLeast(0.0)
                         .toInt()
@@ -313,6 +383,50 @@ class PendingLoggingManager(
         data class Error(val message: String, val isNetwork: Boolean) : Outcome
     }
 
+    /** Measures the leftovers and takes them off the plate. Nothing is identified or researched. */
+    private suspend fun takeLeftoversOff(job: PhotoJob): Outcome = coroutineScope {
+        val foods = repository.logsOfPlate(job.plateId)
+        val leftover = job.photos.single()
+        // The meal was deleted while this waited, or its photo was: nothing left to correct.
+        val after = container.mealPhotoStore.read(leftover.fileName)
+        if (foods.isEmpty() || after == null) return@coroutineScope Outcome.Saved
+        val before = repository.photosOfPlate(job.plateId)
+            .firstOrNull { it.role == MealPhotoRole.MEAL }
+            ?.let { container.mealPhotoStore.read(it.fileName) }
+        val photos = PlatePhotos(repository, container.mealPhotoStore)
+        val references = photos.references()
+        val preferences = MutableStateFlow(repository.preferences.first())
+        val workerScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]))
+        try {
+            val providers = AiProviderAccess(
+                container, preferences, AiDebugRecorder(container, preferences, workerScope), workerScope,
+            )
+            val served = foods.mapIndexed { index, food ->
+                ServedFood(index, food.displayNameSnapshot, food.servedAmountForLeftovers(), food.leftoverUnit())
+            }
+            val measured = providers.withProvider(ProviderPipeline.VISION) {
+                it.measureLeftovers(VisionImage(after), before?.let(::VisionImage), served, references)
+            }
+            repository.applyLeftovers(
+                job.plateId,
+                measured.items.mapNotNull { item ->
+                    item.leftoverAmount?.let { foods[item.index].id to it }
+                }.toMap(),
+            )
+            photos.attach(job, LocalDate.parse(foods.first().localDate))
+            Outcome.Saved
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Outcome.Error(
+                message = NomiTranslations.localizeMessage(error.safeAiMessage(), language()),
+                isNetwork = isLikelyNetworkFailure(error) || !refreshOnlineState(),
+            )
+        } finally {
+            workerScope.cancel()
+        }
+    }
+
     private suspend fun runHeadlessCoordinator(
         entryId: Long,
         groupId: String,
@@ -321,6 +435,7 @@ class PendingLoggingManager(
         date: LocalDate,
         zone: ZoneId,
         language: NomiLanguage,
+        job: PhotoJob?,
     ): Outcome = coroutineScope {
         val workerScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext[Job]))
         var savedSuccessfully = false
@@ -344,7 +459,10 @@ class PendingLoggingManager(
                 currentLanguage = { language },
                 inUserLanguage = { NomiTranslations.translate(it, language) },
                 findBarcodeProduct = container.openFoodFacts::findByBarcode,
-                emitEvent = { event -> if (event == AppEvent.FoodSaved) saved.complete(Unit) },
+                emitEvent = { event ->
+                    if (event == AppEvent.FoodSaved || event is AppEvent.PlateSaved) saved.complete(Unit)
+                },
+                plates = PlatePhotos(repository, container.mealPhotoStore),
                 externalGroupId = groupId,
                 recentFoodAnalysisCache = container.recentFoodAnalysisCache,
                 countryOn = { day -> trips.foodCountryOn(day, Locale.getDefault().country) },
@@ -371,6 +489,8 @@ class PendingLoggingManager(
                                 coordinator.confirmLogging()
                             }
                         }
+                        // Nobody is watching, so the photo's reading is taken as it is.
+                        is FoodLoggingUiState.PhotoReview -> coordinator.confirmPhotoDescription()
                         else -> Unit
                     }
                 }
@@ -378,8 +498,12 @@ class PendingLoggingManager(
             val failed = workerScope.async {
                 coordinator.loggingState.filterIsInstance<FoodLoggingUiState.Error>().first()
             }
-            coordinator.beginLogging(method, text)
-            coordinator.analyzeText()
+            if (job != null) {
+                coordinator.logQueuedPhoto(job, text)
+            } else {
+                coordinator.beginLogging(method, text)
+                coordinator.analyzeText()
+            }
             val outcome = select<Outcome> {
                 saved.onAwait { Outcome.Saved }
                 failed.onAwait { error ->
@@ -479,7 +603,7 @@ class PendingLoggingManager(
         }
     }
 
-    private fun refreshOnlineState(): Boolean {
+    internal fun refreshOnlineState(): Boolean {
         val online = checkOnlineNow()
         _isOnline.value = online
         return online

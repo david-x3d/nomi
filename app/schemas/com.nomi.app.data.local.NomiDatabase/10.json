@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "f01ed18ced28d25bc9d185abb91efc6b",
+    "identityHash": "b47ee6233821383f06c4b5658cbebaa7",
     "entities": [
       {
         "tableName": "user_profiles",
@@ -723,7 +723,7 @@
       },
       {
         "tableName": "food_logs",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `food_id` INTEGER, `food_serving_id` INTEGER, `nutrition_source_id` INTEGER, `entry_group_id` TEXT, `original_input` TEXT, `meal_category` TEXT NOT NULL, `display_name_snapshot` TEXT NOT NULL, `brand_snapshot` TEXT, `amount` REAL NOT NULL, `unit` TEXT NOT NULL, `grams` REAL, `resolved_volume_ml` REAL, `resolution_source` TEXT, `is_estimated` INTEGER NOT NULL DEFAULT 0, `input_method` TEXT NOT NULL, `notes` TEXT, `local_date` TEXT NOT NULL, `logged_at_epoch_millis` INTEGER NOT NULL, `zone_id` TEXT NOT NULL, `created_at_epoch_millis` INTEGER NOT NULL, `updated_at_epoch_millis` INTEGER NOT NULL, `nutrition_snapshot_calories_kcal` REAL NOT NULL, `nutrition_snapshot_protein_grams` REAL NOT NULL, `nutrition_snapshot_carbohydrate_grams` REAL NOT NULL, `nutrition_snapshot_fat_grams` REAL NOT NULL, `nutrition_snapshot_fiber_grams` REAL, `nutrition_snapshot_sugar_grams` REAL, `nutrition_snapshot_saturated_fat_grams` REAL, `nutrition_snapshot_sodium_milligrams` REAL, `source_snapshot_kind` TEXT NOT NULL, `source_snapshot_provider_name` TEXT, `source_snapshot_display_name` TEXT, `source_snapshot_external_id` TEXT, `source_snapshot_url` TEXT, `source_snapshot_cited_urls` TEXT, `source_snapshot_confidence` REAL, `source_snapshot_product_name` TEXT, `source_snapshot_serving_quantity` REAL, `source_snapshot_serving_unit` TEXT, `source_snapshot_calorie_explanation` TEXT, `source_snapshot_retrieved_at_epoch_millis` INTEGER, `source_snapshot_verified_at_epoch_millis` INTEGER, FOREIGN KEY(`food_id`) REFERENCES `foods`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`food_serving_id`) REFERENCES `food_servings`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`nutrition_source_id`) REFERENCES `nutrition_sources`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `food_id` INTEGER, `food_serving_id` INTEGER, `nutrition_source_id` INTEGER, `entry_group_id` TEXT, `original_input` TEXT, `meal_category` TEXT NOT NULL, `display_name_snapshot` TEXT NOT NULL, `brand_snapshot` TEXT, `amount` REAL NOT NULL, `unit` TEXT NOT NULL, `grams` REAL, `resolved_volume_ml` REAL, `resolution_source` TEXT, `is_estimated` INTEGER NOT NULL DEFAULT 0, `input_method` TEXT NOT NULL, `notes` TEXT, `local_date` TEXT NOT NULL, `logged_at_epoch_millis` INTEGER NOT NULL, `zone_id` TEXT NOT NULL, `created_at_epoch_millis` INTEGER NOT NULL, `updated_at_epoch_millis` INTEGER NOT NULL, `plate_id` TEXT, `served_json` TEXT, `leftover_amount` REAL, `amount_set_by_hand` INTEGER NOT NULL DEFAULT 0, `nutrition_snapshot_calories_kcal` REAL NOT NULL, `nutrition_snapshot_protein_grams` REAL NOT NULL, `nutrition_snapshot_carbohydrate_grams` REAL NOT NULL, `nutrition_snapshot_fat_grams` REAL NOT NULL, `nutrition_snapshot_fiber_grams` REAL, `nutrition_snapshot_sugar_grams` REAL, `nutrition_snapshot_saturated_fat_grams` REAL, `nutrition_snapshot_sodium_milligrams` REAL, `source_snapshot_kind` TEXT NOT NULL, `source_snapshot_provider_name` TEXT, `source_snapshot_display_name` TEXT, `source_snapshot_external_id` TEXT, `source_snapshot_url` TEXT, `source_snapshot_cited_urls` TEXT, `source_snapshot_confidence` REAL, `source_snapshot_product_name` TEXT, `source_snapshot_serving_quantity` REAL, `source_snapshot_serving_unit` TEXT, `source_snapshot_calorie_explanation` TEXT, `source_snapshot_retrieved_at_epoch_millis` INTEGER, `source_snapshot_verified_at_epoch_millis` INTEGER, FOREIGN KEY(`food_id`) REFERENCES `foods`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`food_serving_id`) REFERENCES `food_servings`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`nutrition_source_id`) REFERENCES `nutrition_sources`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -847,6 +847,28 @@
             "columnName": "updated_at_epoch_millis",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "plateId",
+            "columnName": "plate_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "servedJson",
+            "columnName": "served_json",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "leftoverAmount",
+            "columnName": "leftover_amount",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "amountSetByHand",
+            "columnName": "amount_set_by_hand",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           },
           {
             "fieldPath": "nutritionSnapshot.caloriesKcal",
@@ -1907,7 +1929,7 @@
       },
       {
         "tableName": "pending_food_logs",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `local_date` TEXT NOT NULL, `input_text` TEXT NOT NULL, `input_method` TEXT NOT NULL, `status` TEXT NOT NULL, `stage_label` TEXT, `error_message` TEXT, `attempt_count` INTEGER NOT NULL, `created_at_epoch_millis` INTEGER NOT NULL, `updated_at_epoch_millis` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `local_date` TEXT NOT NULL, `input_text` TEXT NOT NULL, `input_method` TEXT NOT NULL, `status` TEXT NOT NULL, `stage_label` TEXT, `error_message` TEXT, `attempt_count` INTEGER NOT NULL, `created_at_epoch_millis` INTEGER NOT NULL, `updated_at_epoch_millis` INTEGER NOT NULL, `kind` TEXT NOT NULL DEFAULT 'TEXT', `photo_json` TEXT)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1966,6 +1988,18 @@
             "columnName": "updated_at_epoch_millis",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'TEXT'"
+          },
+          {
+            "fieldPath": "photoJson",
+            "columnName": "photo_json",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -2067,11 +2101,125 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_trips_start_date` ON `${TABLE_NAME}` (`start_date`)"
           }
         ]
+      },
+      {
+        "tableName": "meal_photos",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `plate_id` TEXT NOT NULL, `file_name` TEXT NOT NULL, `role` TEXT NOT NULL, `local_date` TEXT NOT NULL, `place` TEXT, `created_at_epoch_millis` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "plateId",
+            "columnName": "plate_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fileName",
+            "columnName": "file_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "localDate",
+            "columnName": "local_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "place",
+            "columnName": "place",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAtEpochMillis",
+            "columnName": "created_at_epoch_millis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_meal_photos_plate_id",
+            "unique": false,
+            "columnNames": [
+              "plate_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_meal_photos_plate_id` ON `${TABLE_NAME}` (`plate_id`)"
+          },
+          {
+            "name": "index_meal_photos_local_date",
+            "unique": false,
+            "columnNames": [
+              "local_date"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_meal_photos_local_date` ON `${TABLE_NAME}` (`local_date`)"
+          }
+        ]
+      },
+      {
+        "tableName": "reference_objects",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `width_mm` REAL NOT NULL, `height_mm` REAL, `created_at_epoch_millis` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "widthMm",
+            "columnName": "width_mm",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "heightMm",
+            "columnName": "height_mm",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "createdAtEpochMillis",
+            "columnName": "created_at_epoch_millis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f01ed18ced28d25bc9d185abb91efc6b')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b47ee6233821383f06c4b5658cbebaa7')"
     ]
   }
 }

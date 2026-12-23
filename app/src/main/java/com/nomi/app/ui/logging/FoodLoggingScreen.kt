@@ -1,5 +1,7 @@
 package com.nomi.app.ui.logging
 
+import com.nomi.app.ai.model.PhotoAmountQuestion
+import com.nomi.app.ai.model.PhotoAmountOption
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,6 +84,7 @@ fun FoodLoggingScreen(
     onPhotoDescriptionChanged: (String) -> Unit = {},
     onPhotoPlaceChanged: (String) -> Unit = {},
     onConfirmPhotoDescription: () -> Unit = {},
+    photoActions: PhotoDraftActions = PhotoDraftActions(),
     modifier: Modifier = Modifier,
 ) {
     SettingsSubpageScaffold(
@@ -123,11 +126,14 @@ fun FoodLoggingScreen(
                 onPlaceChanged = onPhotoPlaceChanged,
                 onMealCategoryChanged = onMealCategoryChanged,
                 onConfirm = onConfirmPhotoDescription,
+                actions = photoActions,
                 modifier = Modifier.padding(innerPadding),
             )
 
             is FoodLoggingUiState.Preview -> PreviewContent(
                 analysis = state.analysis,
+                question = state.question,
+                onAnswer = photoActions.onAnswer,
                 mealCategory = state.mealCategory,
                 onMealCategoryChanged = onMealCategoryChanged,
                 onChangePortion = onChangePortion,
@@ -224,6 +230,7 @@ private fun PhotoReviewContent(
     onPlaceChanged: (String) -> Unit,
     onMealCategoryChanged: (MealCategory) -> Unit,
     onConfirm: () -> Unit,
+    actions: PhotoDraftActions,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -255,6 +262,9 @@ private fun PhotoReviewContent(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 supportingText = nomiString("Correct a food, an amount, or an ingredient — it reads like anything you'd type."),
             )
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { PhotoAmounts(state, actions) }
         }
         item {
             NomiTextField(
@@ -347,6 +357,8 @@ private fun ProcessingContent(
 @Composable
 private fun PreviewContent(
     analysis: FoodAnalysis,
+    question: PhotoAmountQuestion?,
+    onAnswer: (PhotoAmountOption?) -> Unit,
     mealCategory: MealCategory,
     onMealCategoryChanged: (MealCategory) -> Unit,
     onChangePortion: (Int) -> Unit,
@@ -371,6 +383,7 @@ private fun PreviewContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 MealCategorySelector(mealCategory, onMealCategoryChanged)
+                question?.let { PhotoQuestionCard(it, onAnswer) }
             }
         }
         itemsIndexed(

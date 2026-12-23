@@ -1,5 +1,8 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.ui.photos.PlateActions
+import com.nomi.app.ui.photos.PhotoSettingsScreen
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.filled.Settings
@@ -54,6 +57,7 @@ internal fun NavGraphBuilder.captureDestinations(
     navController: NavHostController,
     viewModel: AppViewModel,
     images: MealImageLoader,
+    onShowToday: () -> Unit,
 ) {
     fun enterFoodManually() {
         viewModel.showManualLogging(prefillName = "")
@@ -68,11 +72,47 @@ internal fun NavGraphBuilder.captureDestinations(
             onBack = { navController.popBackStack() },
             onPhotoSelected = { uri, _ ->
                 images.load(uri, MealImagePreprocessor.Profile.MEAL_PHOTO) { prepared ->
-                    viewModel.analyzePhoto(prepared.bytes, prepared.mediaType)
+                    viewModel.analyzePhoto(prepared.bytes)
                     // A photo returns to the page, the way voice does, so its result is
                     // confirmed in the same note as a typed meal instead of in the logging
                     // form with its meal-time picker.
                     navController.popBackStack(Routes.HOME, inclusive = false)
+                }
+            },
+            onManualEntry = ::enterFoodManually,
+        )
+    }
+
+    composable(
+        route = Routes.PLATE_PHOTO,
+        arguments = listOf(
+            navArgument("subject") { type = NavType.StringType },
+            navArgument("id") { type = NavType.StringType },
+        ),
+    ) { entry ->
+        val subject = PhotoCaptureSubject.valueOf(requireNotNull(entry.arguments?.getString("subject")))
+        val id = entry.arguments?.getString("id").orEmpty()
+        PhotoCaptureScreen(
+            subject = subject,
+            onBack = { navController.popBackStack() },
+            onPhotoSelected = { uri, _ ->
+                images.load(uri, MealImagePreprocessor.Profile.MEAL_PHOTO) { prepared ->
+                    when (subject) {
+                        PhotoCaptureSubject.SIDE -> {
+                            viewModel.addSidePhoto(prepared.bytes)
+                            navController.popBackStack()
+                        }
+                        PhotoCaptureSubject.LEFTOVERS -> {
+                            viewModel.addLeftoverPhoto(id, prepared.bytes)
+                            navController.popBackStack()
+                        }
+                        // One more plate is checked on Today like the first, then the meal reopens.
+                        else -> {
+                            viewModel.analyzeNextPlate(id.toLong(), prepared.bytes)
+                            navController.popBackStack(Routes.HOME, inclusive = false)
+                            onShowToday()
+                        }
+                    }
                 }
             },
             onManualEntry = ::enterFoodManually,
@@ -200,9 +240,31 @@ internal fun NavGraphBuilder.detailDestinations(
         // selected day's entries plus a 30-day history window, so opening a food older
         // than 30 days - which the Today day-pager lets a user reach - showed
         // "This entry is no longer available."
-        val food by viewModel.foodDetail(entry.arguments?.getLong("id") ?: 0L)
+        val food by remember(viewModel, entry) { viewModel.foodDetail(entry.arguments?.getLong("id") ?: 0L) }
             .collectAsStateWithLifecycle(initialValue = null)
+        val id = entry.arguments?.getLong("id") ?: 0L
+        val plates by remember(viewModel, id) { viewModel.mealPlates(id) }
+            .collectAsStateWithLifecycle(initialValue = emptyList())
+        // Deleting the last plate deletes the meal, and with it this page.
+        var wasShown by remember { mutableStateOf(false) }
+        LaunchedEffect(food) {
+            if (food != null) {
+                wasShown = true
+            } else if (wasShown && navController.currentBackStackEntry?.id == entry.id) {
+                navController.popBackStack()
+            }
+        }
         NomiFoodDetailScreen(
+            plates = plates,
+            plateActions = PlateActions(
+                onAddLeftovers = { navController.navigate(Routes.platePhoto(PhotoCaptureSubject.LEFTOVERS, it)) },
+                onRemoveLeftovers = viewModel::clearLeftovers,
+                onDelete = viewModel::deletePlate,
+                onAmount = viewModel::setAmountByHand,
+                onAddPlate = {
+                    navController.navigate(Routes.platePhoto(PhotoCaptureSubject.BUFFET, id.toString()))
+                },
+            ),
             entry = food,
             enabledMicronutrients = preferences.micronutrients.enabledMicronutrients(),
             onBack = { navController.popBackStack() },
@@ -243,6 +305,16 @@ internal fun NavGraphBuilder.detailDestinations(
                 onDelete = viewModel::deleteTrip,
             )
         }
+    }
+
+    composable(Routes.PHOTO_SETTINGS) {
+        val objects by viewModel.referenceObjects.collectAsStateWithLifecycle()
+        PhotoSettingsScreen(
+            objects = objects,
+            onBack = { navController.popBackStack() },
+            onSave = viewModel::saveReferenceObject,
+            onDelete = viewModel::deleteReferenceObject,
+        )
     }
 
     composable(Routes.PROFILE) {
@@ -450,6 +522,11 @@ internal object Routes {
     const val TRIPS = "trips"
     const val TRIP_EDIT = "trip_edit/{id}"
     const val MODEL_COMPARE = "model_compare"
+    const val PHOTO_SETTINGS = "photo_settings"
+    const val PLATE_PHOTO = "plate_photo/{subject}/{id}"
+
+    /** [id] is the plate whose leftovers are photographed, or the meal that gets another plate. */
+    fun platePhoto(subject: PhotoCaptureSubject, id: String = "0") = "plate_photo/$subject/$id"
     fun food(id: Long) = "food/$id"
 
     /** Id 0 plans a new trip. */

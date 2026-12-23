@@ -2,7 +2,11 @@ package com.nomi.app.data.backup
 
 import com.nomi.app.data.preferences.ReminderSetting
 import com.nomi.app.domain.travel.COUNTRY_CODES
+import com.nomi.app.data.local.entity.NutritionValues
+import com.nomi.app.data.local.entity.ServedPortion
+import com.nomi.app.domain.photo.isUsable
 import com.nomi.app.domain.travel.MAX_TRIP_NAME_CHARS
+import kotlinx.serialization.json.Json
 import com.nomi.app.domain.travel.TripGoal
 import java.net.URI
 import java.time.LocalDate
@@ -86,6 +90,7 @@ object BackupValidator {
             p.savedMealItems.size,
             p.weightEntries.size,
             p.trips.size,
+            p.referenceObjects.size,
             if (p.userProfile == null) 0 else 1,
         ).sum()
         if (totalRows > MAX_TOTAL_ROWS) issue("payload", "contains too many rows ($totalRows)")
@@ -109,6 +114,7 @@ object BackupValidator {
         validateUniqueIds("payload.savedMeals", p.savedMeals.map { it.id }, issues)
         validateUniqueIds("payload.savedMealItems", p.savedMealItems.map { it.id }, issues)
         validateUniqueIds("payload.trips", p.trips.map { it.id }, issues)
+        validateUniqueIds("payload.referenceObjects", p.referenceObjects.map { it.id }, issues)
         validateUniqueIds("payload.weightEntries", p.weightEntries.map { it.id }, issues)
 
         val profile = p.userProfile
@@ -262,9 +268,24 @@ object BackupValidator {
             validateText(row.mealCategory, "$path.mealCategory", issues, max = 100)
             validateText(row.displayNameSnapshot, "$path.displayNameSnapshot", issues)
             validateText(row.brandSnapshot, "$path.brandSnapshot", issues)
-            positive(row.amount, "$path.amount", issues)
-            optionalPositive(row.grams, "$path.grams", issues)
-            optionalPositive(row.resolvedVolumeMl, "$path.resolvedVolumeMl", issues)
+            // A food that came back untouched is logged as zero beside the portion it was served in.
+            val served = row.servedJson?.let {
+                runCatching { Json.decodeFromString<ServedPortion>(it) }.getOrNull()
+                    ?: ServedPortion(0.0, nutrition = NutritionValues())
+            }
+            if (served == null || row.amount != 0.0) positive(row.amount, "$path.amount", issues)
+            if (served == null || row.grams != 0.0) optionalPositive(row.grams, "$path.grams", issues)
+            if (served == null || row.resolvedVolumeMl != 0.0) {
+                optionalPositive(row.resolvedVolumeMl, "$path.resolvedVolumeMl", issues)
+            }
+            served?.let {
+                positive(it.amount, "$path.servedJson.amount", issues)
+                optionalPositive(it.grams, "$path.servedJson.grams", issues)
+                optionalPositive(it.volumeMl, "$path.servedJson.volumeMl", issues)
+                validateNutrition(it.nutrition.toBackup(), "$path.servedJson.nutrition", issues)
+            }
+            row.leftoverAmount?.let { if (it != 0.0) positive(it, "$path.leftoverAmount", issues) }
+            validateText(row.plateId, "$path.plateId", issues, max = 200)
             // A blank unit is ugly but harmless, and older builds could store one from a manual
             // entry. Refusing it turned that one row into a diary that could not be backed up.
             validateText(row.unit, "$path.unit", issues, required = false, max = 100)
@@ -338,6 +359,12 @@ object BackupValidator {
             if (row.country !in COUNTRY_CODES) issue("$path.country", "is not a country code")
             if (TripGoal.entries.none { it.name == row.goalMode }) issue("$path.goalMode", "is unknown")
             timestamps(row.createdAtEpochMillis, row.updatedAtEpochMillis, path, issues)
+        }
+
+        p.referenceObjects.forEachIndexed { index, row ->
+            val path = "payload.referenceObjects[$index]"
+            if (!row.toEntity().isUsable()) issue(path, "needs a name and a size")
+            timestamp(row.createdAtEpochMillis, "$path.createdAtEpochMillis", issues)
         }
 
         if (issues.isNotEmpty()) throw BackupValidationException(issues)

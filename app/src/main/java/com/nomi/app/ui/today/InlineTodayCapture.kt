@@ -43,9 +43,15 @@ internal fun InlineTodayCapture(
         ) {
             if (subject != PhotoCaptureSubject.MENU) {
                 JournalChoices(
-                    listOf(PhotoCaptureSubject.MEAL, PhotoCaptureSubject.NUTRITION_LABEL),
+                    listOf(PhotoCaptureSubject.MEAL, PhotoCaptureSubject.BUFFET, PhotoCaptureSubject.NUTRITION_LABEL),
                     subject,
-                    { if (it == PhotoCaptureSubject.MEAL) nomiString("Photo") else nomiString("Nutrition label") },
+                    {
+                        when (it) {
+                            PhotoCaptureSubject.MEAL -> nomiString("Photo")
+                            PhotoCaptureSubject.BUFFET -> nomiString("Buffet")
+                            else -> nomiString("Nutrition label")
+                        }
+                    },
                     { capture.subject = it },
                 )
             }

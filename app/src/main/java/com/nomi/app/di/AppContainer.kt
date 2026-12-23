@@ -18,6 +18,7 @@ import com.nomi.app.data.security.SecureSecretStore
 import com.nomi.app.domain.usecase.RecentFoodAnalysisCache
 import com.nomi.app.integration.health.HealthConnectManager
 import com.nomi.app.integration.logging.PendingLoggingManager
+import com.nomi.app.integration.photos.MealPhotoStore
 import com.nomi.app.integration.notifications.ReminderScheduler
 import okhttp3.OkHttpClient
 
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
     val database: NomiDatabase by lazy { NomiDatabase.getInstance(appContext) }
     val preferencesStore by lazy { DataStoreAppPreferencesStore(appContext) }
     val repository: NomiRepository by lazy { NomiRepository(database, preferencesStore) }
+    val mealPhotoStore by lazy { MealPhotoStore(java.io.File(appContext.filesDir, "meal-photos")) }
     val activityTarget by lazy { com.nomi.app.integration.health.ActivityTargetStore(appContext) }
     val usageRecorder: AiUsageRecorder by lazy { AiUsageRecorder(repository) }
     val secretStore: SecureSecretStore by lazy { AndroidKeystoreSecureSecretStore(appContext) }

@@ -4,6 +4,7 @@ import com.nomi.app.ai.model.AiProcessingStage
 import com.nomi.app.ai.model.AnalyzedFoodItem
 import com.nomi.app.ai.model.FoodAnalysis
 import com.nomi.app.ai.model.ParsedFoodItem
+import com.nomi.app.ai.model.PhotoAmountQuestion
 import com.nomi.app.ai.model.PortionAdjustment
 import com.nomi.app.ai.model.PortionContext
 import com.nomi.app.domain.DecimalInput
@@ -41,6 +42,11 @@ sealed interface FoodLoggingUiState {
         val recognizedItems: List<ParsedFoodItem> = emptyList(),
         val mealCategory: MealCategory = MealCategory.SNACKS,
         val notes: List<String> = emptyList(),
+        /** Positions in [recognizedItems] whose amount the user set; no later reading changes them. */
+        val amountsSetByHand: Set<Int> = emptySet(),
+        val hasSidePhoto: Boolean = false,
+        /** Held back until the calories are known, which decide whether it is worth asking. */
+        val question: PhotoAmountQuestion? = null,
     ) : FoodLoggingUiState {
         val canContinue: Boolean
             get() = description.isNotBlank()
@@ -53,6 +59,8 @@ sealed interface FoodLoggingUiState {
         val analysis: FoodAnalysis,
         val mealCategory: MealCategory,
         val originalText: String = "",
+        /** The single thing the photo left open, until it is answered or skipped. */
+        val question: PhotoAmountQuestion? = null,
     ) : FoodLoggingUiState
 
     data class Error(

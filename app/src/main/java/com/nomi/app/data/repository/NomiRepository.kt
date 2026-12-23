@@ -12,10 +12,13 @@ import com.nomi.app.data.local.entity.FoodEntity
 import com.nomi.app.data.local.entity.FoodLogEntity
 import com.nomi.app.data.local.entity.FoodResearchCacheEntity
 import com.nomi.app.data.local.entity.FoodServingEntity
+import com.nomi.app.data.local.entity.MealPhotoEntity
+import com.nomi.app.data.local.entity.MealPhotoRole
 import com.nomi.app.data.local.entity.NutritionPlanEntity
 import com.nomi.app.data.local.entity.NutritionSourceEntity
 import com.nomi.app.data.local.entity.NutritionValues
 import com.nomi.app.data.local.entity.PendingFoodLogEntity
+import com.nomi.app.data.local.entity.ReferenceObjectEntity
 import com.nomi.app.data.local.entity.SavedMealEntity
 import com.nomi.app.data.local.entity.SavedMealItemEntity
 import com.nomi.app.data.local.entity.TripEntity
@@ -31,6 +34,10 @@ import com.nomi.app.data.preferences.AppPreferences
 import com.nomi.app.data.preferences.AppPreferencesStore
 import com.nomi.app.data.preferences.DataStoreAppPreferencesStore
 import com.nomi.app.domain.PortionChangeValidator
+import com.nomi.app.domain.photo.isUsable
+import com.nomi.app.domain.photo.withAmountSetByHand
+import com.nomi.app.domain.photo.withLeftover
+import com.nomi.app.domain.photo.withoutLeftover
 import com.nomi.app.domain.travel.TripProblem
 import com.nomi.app.domain.travel.activeOn
 import com.nomi.app.domain.travel.duringTrip
@@ -147,6 +154,7 @@ class NomiRepository(
     private val usageDao = database.aiUsageEventDao()
     private val pendingLogDao = database.pendingFoodLogDao()
     private val tripDao = database.tripDao()
+    private val photoDao = database.mealPhotoDao()
     private val researchCacheJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -438,13 +446,90 @@ class NomiRepository(
         require(logs.isNotEmpty()) { "At least one food log is required" }
         logs.forEach(::validateLog)
         return database.withTransaction {
-            if (replacedEntryId != null) {
-                check(deleteLogsForUndo(replacedEntryId).isNotEmpty()) {
-                    "The food being rewritten no longer exists"
-                }
-            }
-            logDao.insertLogs(logs.map { it.copy(id = 0) })
+            if (replacedEntryId == null) return@withTransaction logDao.insertLogs(logs.map { it.copy(id = 0) })
+            val replaced = deleteLogsForUndo(replacedEntryId)
+            check(replaced.isNotEmpty()) { "The food being rewritten no longer exists" }
+            // Rewritten words still describe the photographed plate, so its photos stay with them.
+            val plates = replaced.mapNotNull(FoodLogEntity::plateId).distinct()
+            if (plates.size > 1) photoDao.movePhotos(plates.drop(1), plates.first())
+            logDao.insertLogs(logs.map { it.copy(id = 0, plateId = it.plateId ?: plates.firstOrNull()) })
         }
+    }
+
+    val mealPhotos: Flow<List<MealPhotoEntity>> = photoDao.observePhotos()
+    val referenceObjects: Flow<List<ReferenceObjectEntity>> = photoDao.observeReferenceObjects()
+
+    suspend fun photosOfPlate(plateId: String): List<MealPhotoEntity> = photoDao.photosOfPlate(plateId)
+
+    /** Adds photos to a plate. A plate keeps one photo of each role; returns the files replaced. */
+    suspend fun addMealPhotos(photos: List<MealPhotoEntity>): List<String> = database.withTransaction {
+        val replaced = photos.flatMap { photo ->
+            photoDao.photosOfPlate(photo.plateId).filter { it.role == photo.role }
+        }
+        photoDao.deletePhotos(replaced.map(MealPhotoEntity::id))
+        photoDao.insertPhotos(photos)
+        replaced.map(MealPhotoEntity::fileName)
+    }
+
+    suspend fun loggedPlateIds(): List<String> = logDao.plateIds()
+
+    suspend fun allMealPhotos(): List<MealPhotoEntity> = photoDao.photos()
+
+    suspend fun deleteMealPhotos(ids: List<Long>) {
+        ids.chunked(500).forEach { photoDao.deletePhotos(it) }
+    }
+
+    suspend fun setPlatePlace(plateId: String, place: String?) {
+        photoDao.setPlace(plateId, place?.trim()?.takeIf(String::isNotBlank))
+    }
+
+    suspend fun saveReferenceObject(reference: ReferenceObjectEntity) {
+        require(reference.isUsable()) { "A reference object needs a name and a size" }
+        photoDao.upsertReferenceObjects(listOf(reference))
+    }
+
+    suspend fun deleteReferenceObject(id: Long): Boolean = photoDao.deleteReferenceObject(id) == 1
+
+    suspend fun logsOfPlate(plateId: String): List<FoodLogEntity> = logDao.logsByPlateId(plateId)
+
+    fun observeEntryGroup(entryGroupId: String): Flow<List<FoodLogEntity>> = logDao.observeEntryGroup(entryGroupId)
+
+    /**
+     * Takes leftovers off a plate, by log id and in each food's leftover unit. Foods without a
+     * value, and foods whose eaten amount was set by hand, keep what they have.
+     */
+    suspend fun applyLeftovers(plateId: String, leftovers: Map<Long, Double>) = database.withTransaction {
+        val now = System.currentTimeMillis()
+        logDao.logsByPlateId(plateId).forEach { log ->
+            val updated = leftovers[log.id]?.let { log.withLeftover(it, now) } ?: return@forEach
+            validateLog(updated)
+            logDao.updateLog(updated)
+        }
+    }
+
+    /** Logs the plate as eaten up again. Returns the leftover photos that are now unused. */
+    suspend fun clearLeftovers(plateId: String): List<String> = database.withTransaction {
+        val now = System.currentTimeMillis()
+        logDao.logsByPlateId(plateId).forEach { logDao.updateLog(it.withoutLeftover(now)) }
+        val files = photoDao.photosOfPlate(plateId).filter { it.role == MealPhotoRole.LEFTOVER }
+        photoDao.deletePhotosOfPlate(plateId, MealPhotoRole.LEFTOVER)
+        files.map(MealPhotoEntity::fileName)
+    }
+
+    /** Deletes one plate with its foods. Returns the photo files that belonged to it. */
+    suspend fun deletePlate(plateId: String): List<String> = database.withTransaction {
+        logDao.deleteLogsByIds(logDao.logsByPlateId(plateId).map(FoodLogEntity::id))
+        val photos = photoDao.photosOfPlate(plateId)
+        photoDao.deletePhotos(photos.map(MealPhotoEntity::id))
+        photos.map(MealPhotoEntity::fileName)
+    }
+
+    /** Corrects one food by hand; nutrition follows the amount and the source stays as it was. */
+    suspend fun setAmountByHand(id: Long, amount: Double): Boolean = database.withTransaction {
+        val log = logDao.log(id) ?: return@withTransaction false
+        val updated = log.withAmountSetByHand(amount, System.currentTimeMillis())
+        validateLog(updated)
+        logDao.updateLog(updated) == 1
     }
 
     suspend fun updateLog(log: FoodLogEntity): Boolean {
@@ -847,9 +932,11 @@ class NomiRepository(
 
     private fun validateLog(log: FoodLogEntity) {
         require(log.displayNameSnapshot.isNotBlank()) { "A food name is required" }
-        require(log.amount.isFinite() && log.amount > 0.0) { "Logged amount must be positive" }
-        require(log.resolvedVolumeMl == null || (log.resolvedVolumeMl.isFinite() && log.resolvedVolumeMl > 0.0)) { "Resolved volume must be positive" }
-        require(log.grams == null || log.grams > 0.0) { "Logged gram weight must be positive" }
+        // Only a food that came back untouched may have an amount of zero.
+        fun allowed(value: Double) = value.isFinite() && (value > 0.0 || (value == 0.0 && log.servedJson != null))
+        require(allowed(log.amount)) { "Logged amount must be positive" }
+        require(log.resolvedVolumeMl == null || allowed(log.resolvedVolumeMl)) { "Resolved volume must be positive" }
+        require(log.grams == null || allowed(log.grams)) { "Logged gram weight must be positive" }
         validateNutrition(log.nutritionSnapshot)
         validateLocalDate(log.localDate)
         ZoneId.of(log.zoneId)

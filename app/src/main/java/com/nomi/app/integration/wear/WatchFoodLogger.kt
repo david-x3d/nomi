@@ -9,6 +9,7 @@ import com.nomi.app.ui.app.AppEvent
 import com.nomi.app.ui.app.FoodLoggingCoordinator
 import com.nomi.app.ui.app.LocalFoodCatalog
 import com.nomi.app.ui.app.LogDestination
+import com.nomi.app.ui.app.PlatePhotos
 import com.nomi.app.ui.app.defaultMealCategory
 import com.nomi.app.ui.app.loggedAtFor
 import com.nomi.app.ui.app.toLog
@@ -118,6 +119,7 @@ internal class WatchFoodLogger(private val container: AppContainer) {
                 inUserLanguage = { NomiTranslations.translate(it, language) },
                 findBarcodeProduct = container.openFoodFacts::findByBarcode,
                 emitEvent = { event -> if (event == AppEvent.FoodSaved) saved.complete(Unit) },
+                plates = PlatePhotos(repository, container.mealPhotoStore),
                 externalGroupId = requestId,
                 recentFoodAnalysisCache = container.recentFoodAnalysisCache,
                 countryOn = { day -> trips.foodCountryOn(day, Locale.getDefault().country) },

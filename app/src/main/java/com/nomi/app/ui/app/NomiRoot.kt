@@ -1,5 +1,6 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.ui.logging.PhotoDraftActions
 import android.widget.Toast
 import android.Manifest
 import android.app.Activity
@@ -222,6 +223,12 @@ private fun NomiMain(
                     showToast(foodSavedMessage)
                     navController.popBackStack(Routes.HOME, inclusive = false)
                 }
+                is AppEvent.PlateSaved -> {
+                    haptics.confirmed()
+                    showToast(foodSavedMessage)
+                    navController.popBackStack(Routes.HOME, inclusive = false)
+                    viewModel.mealOfPlate(event.plateId)?.let { navController.navigate(Routes.food(it)) }
+                }
                 AppEvent.OnboardingSaved -> Unit
                 is AppEvent.Confirmation -> {
                     haptics.confirmed()
@@ -262,9 +269,17 @@ private fun NomiMain(
         when (content) {
             is SharedContent.Text -> viewModel.beginLogging(AddFoodMethod.TYPE, content.text)
             is SharedContent.Image -> images.load(content.uri, MealImagePreprocessor.Profile.MEAL_PHOTO) { prepared ->
-                viewModel.analyzePhoto(prepared.bytes, prepared.mediaType)
+                viewModel.analyzePhoto(prepared.bytes)
             }
         }
+    }
+
+    val photoActions = remember(viewModel, navController) {
+        PhotoDraftActions(
+            onAddSidePhoto = { navController.navigate(Routes.platePhoto(PhotoCaptureSubject.SIDE)) },
+            onAmountChanged = viewModel::setPhotoAmount,
+            onAnswer = viewModel::answerPhotoQuestion,
+        )
     }
 
     Box(modifier.fillMaxSize()) {
@@ -331,15 +346,17 @@ private fun NomiMain(
                     },
                     onLoggingTextChanged = viewModel::updateLoggingText,
                     onInlinePhotoSelected = { uri, _, subject ->
-                        val profile = if (subject == PhotoCaptureSubject.MEAL) {
+                        val profile = if (subject == PhotoCaptureSubject.MEAL || subject == PhotoCaptureSubject.BUFFET) {
                             MealImagePreprocessor.Profile.MEAL_PHOTO
                         } else {
                             MealImagePreprocessor.Profile.TEXT_DOCUMENT
                         }
                         images.load(uri, profile) { prepared ->
                             when (subject) {
-                                PhotoCaptureSubject.MEAL ->
-                                    viewModel.analyzePhoto(prepared.bytes, prepared.mediaType)
+                                PhotoCaptureSubject.MEAL -> viewModel.analyzePhoto(prepared.bytes)
+                                PhotoCaptureSubject.BUFFET -> viewModel.analyzePhoto(prepared.bytes, buffet = true)
+                                // Both are only taken from the plate they belong to.
+                                PhotoCaptureSubject.SIDE, PhotoCaptureSubject.LEFTOVERS -> Unit
                                 PhotoCaptureSubject.NUTRITION_LABEL ->
                                     viewModel.analyzeNutritionLabel(prepared.bytes, prepared.mediaType)
                                 PhotoCaptureSubject.MENU -> {
@@ -369,6 +386,8 @@ private fun NomiMain(
                     onMicronutrients = { navController.navigate(Routes.MICRONUTRIENTS) },
                     onAiSettings = { navController.navigate(Routes.AI) },
                     onTrips = { navController.navigate(Routes.TRIPS) },
+                    onPhotoSettings = { navController.navigate(Routes.PHOTO_SETTINGS) },
+                    photoActions = photoActions,
                     onOpenTrip = { navController.navigate(Routes.tripEdit(it)) },
                     onHealth = { navController.navigate(Routes.HEALTH) },
                     onReminder = { index, enabled ->
@@ -408,10 +427,11 @@ private fun NomiMain(
                     onPhotoDescriptionChanged = viewModel::updatePhotoDescription,
                     onPhotoPlaceChanged = viewModel::updatePhotoPlace,
                     onConfirmPhotoDescription = viewModel::confirmPhotoDescription,
+                    photoActions = photoActions,
                 )
             }
 
-            captureDestinations(navController, viewModel, images)
+            captureDestinations(navController, viewModel, images, onShowToday = { showTodayRequest++ })
             detailDestinations(
                 navController = navController,
                 viewModel = viewModel,
