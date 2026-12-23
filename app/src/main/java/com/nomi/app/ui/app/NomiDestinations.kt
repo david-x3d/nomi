@@ -1,5 +1,6 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.integration.photos.canSaveToGallery
 import com.nomi.app.ui.photos.PhotoStorage
 import com.nomi.app.ui.photos.PlateActions
 import com.nomi.app.ui.photos.PhotoSettingsScreen
@@ -310,10 +311,13 @@ internal fun NavGraphBuilder.detailDestinations(
 
     composable(Routes.PHOTO_SETTINGS) {
         val objects by viewModel.referenceObjects.collectAsStateWithLifecycle()
+        val preferences by viewModel.preferences.collectAsStateWithLifecycle()
         val storage by viewModel.photoStorage.collectAsStateWithLifecycle(initialValue = PhotoStorage())
         PhotoSettingsScreen(
             objects = objects,
             storage = storage,
+            saveToGallery = preferences.savePhotosToGallery.takeIf { canSaveToGallery },
+            onSaveToGallery = viewModel::setSavePhotosToGallery,
             onDeletePhotos = viewModel::deletePhotos,
             onBack = { navController.popBackStack() },
             onSave = viewModel::saveReferenceObject,

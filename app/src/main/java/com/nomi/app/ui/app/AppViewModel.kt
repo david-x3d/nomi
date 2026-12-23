@@ -940,6 +940,10 @@ class AppViewModel(
         )
     }.flowOn(Dispatchers.IO)
 
+    fun setSavePhotosToGallery(enabled: Boolean) {
+        viewModelScope.launch { repository.appPreferencesStore.setSavePhotosToGallery(enabled) }
+    }
+
     val photoStorage: Flow<PhotoStorage> = repository.mealPhotos.map { photos ->
         PhotoStorage(photos.size, container.mealPhotoStore.sizeOf(photos.map(MealPhotoEntity::fileName)))
     }.flowOn(Dispatchers.IO)

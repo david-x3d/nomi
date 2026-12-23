@@ -1,5 +1,7 @@
 package com.nomi.app.ui.photos
 
+import com.nomi.app.ui.settings.ToggleSetting
+import androidx.compose.material.icons.filled.PhotoLibrary
 import com.nomi.app.ui.settings.SettingsInfo
 import com.nomi.app.ui.components.NomiDialog
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +63,9 @@ data class PhotoStorage(val count: Int = 0, val bytes: Long = 0)
 internal fun PhotoSettingsScreen(
     objects: List<ReferenceObjectEntity>,
     storage: PhotoStorage,
+    /** Null where the phone is too old to do it without a storage permission. */
+    saveToGallery: Boolean?,
+    onSaveToGallery: (Boolean) -> Unit,
     onDeletePhotos: () -> Unit,
     onBack: () -> Unit,
     onSave: (ReferenceObjectEntity) -> Unit,
@@ -77,6 +82,21 @@ internal fun PhotoSettingsScreen(
             modifier = Modifier.padding(innerPadding).navigationBarsPadding(),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
+            saveToGallery?.let { checked ->
+                settingsGroup(
+                    key = "gallery",
+                    rows = listOf {
+                        ToggleSetting(
+                            icon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                            title = nomiString("Save photos to gallery"),
+                            supporting = nomiString("Photos you take in Nomi"),
+                            checked = checked,
+                            onCheckedChange = onSaveToGallery,
+                            iconColor = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                )
+            }
             settingsGroup(
                 title = { nomiString("Reference objects") },
                 key = "references",
@@ -130,7 +150,7 @@ internal fun PhotoSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        nomiString("Meal photos stay on this phone. Location data is removed, and backups don't include them."),
+                        nomiString("Nomi's copies stay on this phone without location data. Backups don't include them, and deleting them here leaves your gallery alone."),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

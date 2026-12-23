@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import com.nomi.app.ui.capture.LocalSavePhotosToGallery
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ fun NomiApp(
     ) {
       provideAnimationScale {
         CompositionLocalProvider(
+            LocalSavePhotosToGallery provides preferences.savePhotosToGallery,
             // No stored choice means a fresh install, which starts in the device's language if
             // Nomi speaks it and in English otherwise.
             LocalNomiLanguage provides (

@@ -1,5 +1,8 @@
 package com.nomi.app.ui.capture
 
+import com.nomi.app.integration.photos.saveToGallery
+import androidx.compose.runtime.compositionLocalOf
+import android.widget.Toast
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -83,6 +86,9 @@ enum class PhotoCaptureSubject {
     LEFTOVERS,
 }
 
+/** Whether photos taken here are also kept in the phone's gallery. */
+val LocalSavePhotosToGallery = compositionLocalOf { false }
+
 /** Captures a camera image or chooses one through the system picker, returning its URI and MIME type. */
 @Composable
 fun PhotoCaptureScreen(
@@ -123,6 +129,8 @@ fun PhotoCaptureScreen(
     val currentOnPhotoSelected by rememberUpdatedState(onPhotoSelected)
     val cameraStartError = nomiString("The camera couldn't be started.")
     val photoSaveError = nomiString("Nomi couldn't save that photo. Try again.")
+    val saveToGallery = LocalSavePhotosToGallery.current
+    val gallerySaveError = nomiString("The photo couldn't be saved to your gallery.")
     val cameraPreviewDescription = nomiString("Camera preview")
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -173,7 +181,13 @@ fun PhotoCaptureScreen(
         scope.launch {
             isCapturing = true
             runCatching { controller.capture() }
-                .onSuccess { uri -> currentOnPhotoSelected(uri, "image/jpeg") }
+                .onSuccess { uri ->
+                    // Copied first: whoever receives the photo deletes the camera's file.
+                    if (saveToGallery && !saveToGallery(appContext, uri)) {
+                        Toast.makeText(appContext, gallerySaveError, Toast.LENGTH_LONG).show()
+                    }
+                    currentOnPhotoSelected(uri, "image/jpeg")
+                }
                 .onFailure { failure ->
                     cameraError = failure.message ?: photoSaveError
                 }

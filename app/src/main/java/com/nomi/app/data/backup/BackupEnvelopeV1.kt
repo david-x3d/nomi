@@ -82,6 +82,7 @@ data class BackupPreferencesV1(
         model = "",
     ),
     val aiRequestTimeoutDisabled: Boolean = false,
+    val savePhotosToGallery: Boolean = false,
     val exaFullPageText: Boolean = false,
     val openRouterPreferredProvider: String = "",
     val adaptiveTdee: AdaptiveTdeePreferences = AdaptiveTdeePreferences(),

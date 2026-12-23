@@ -5,7 +5,7 @@
 - Photograph your leftovers, right away or later, and Nomi subtracts them food by food. An amount you type in always wins.
 - Add a side photo for the height of the food, and save objects with their size in millimetres as a scale. A photo asks one question at most, only when the answer changes the meal by more than 80 kcal, and you can skip it.
 - Buffet mode turns several plates into one meal. Each plate can have its own leftover photo and be changed or deleted.
-- Meal photos stay on the phone without location data. Settings shows how much space they use and can delete them.
+- Meal photos stay on the phone without location data. Settings shows how much space they use and can delete them. A new switch also saves the photos you take to your gallery.
 - OpenAI + Exa works for every AI task, the smart fallback included, and can be set up during onboarding or with one tap in AI settings. Exa is only used when nutrition has to be researched. The model comparison includes OpenAI models, and Usage & cost uses current OpenAI prices.
 - The widget and watch now apply the walking-calorie adjustment like Today does.
 

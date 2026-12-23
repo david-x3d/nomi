@@ -194,6 +194,8 @@ data class AppPreferences(
     val calorieEstimateBias: CalorieEstimateBias = CalorieEstimateBias.NONE,
     /** When on, AI requests wait for the provider instead of failing at the built-in limit. */
     val aiRequestTimeoutDisabled: Boolean = false,
+    /** Copies every photo taken with Nomi's camera into the phone's gallery. */
+    val savePhotosToGallery: Boolean = false,
     /**
      * When on, Exa returns each source page's own text beside its excerpts. Grounding checks
      * then see headings and serving details that excerpts may omit. The reader uses more tokens.

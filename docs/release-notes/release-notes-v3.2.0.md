@@ -27,7 +27,8 @@ Take Nomi on a trip without losing your streak, and let it count what you actual
 
 ### Your photos
 
-- Meal photos stay on your phone and carry no location data. Backups don't include them. Settings shows how much space they use and lets you delete them.
+- Turn on **Save photos to gallery** to keep a copy of every photo you take in Nomi. It is off by default.
+- Nomi's own copies stay on your phone and carry no location data. Backups don't include them. Settings shows how much space they use and lets you delete them.
 
 ### Installation
 

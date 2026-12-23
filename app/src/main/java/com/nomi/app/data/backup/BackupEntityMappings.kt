@@ -48,6 +48,7 @@ internal fun AppPreferences.toBackup(): BackupPreferencesV1 = BackupPreferencesV
     calorieEstimateBias = calorieEstimateBias,
     smartFallbackProvider = smartFallbackProvider.toBackup(),
     aiRequestTimeoutDisabled = aiRequestTimeoutDisabled,
+    savePhotosToGallery = savePhotosToGallery,
     exaFullPageText = exaFullPageText,
     openRouterPreferredProvider = openRouterPreferredProvider,
     adaptiveTdee = adaptiveTdee,

@@ -41,6 +41,7 @@ interface AppPreferencesStore {
     suspend fun setCalorieEstimateBias(bias: CalorieEstimateBias)
     suspend fun setAiRequestTimeoutDisabled(disabled: Boolean)
     suspend fun setExaFullPageText(enabled: Boolean)
+    suspend fun setSavePhotosToGallery(enabled: Boolean)
     suspend fun setOpenRouterPreferredProvider(slug: String)
     suspend fun setHealthNutritionSync(state: HealthNutritionSyncState)
     suspend fun setAdaptiveTdee(state: AdaptiveTdeePreferences)
@@ -162,6 +163,10 @@ class DataStoreAppPreferencesStore(
         dataStore.edit { values -> values[Keys.AI_REQUEST_TIMEOUT_DISABLED] = disabled }
     }
 
+    override suspend fun setSavePhotosToGallery(enabled: Boolean) {
+        dataStore.edit { values -> values[Keys.SAVE_PHOTOS_TO_GALLERY] = enabled }
+    }
+
     override suspend fun setExaFullPageText(enabled: Boolean) {
         dataStore.edit { values -> values[Keys.EXA_FULL_PAGE_TEXT] = enabled }
     }
@@ -241,6 +246,7 @@ class DataStoreAppPreferencesStore(
                     enumValues<CalorieEstimateBias>().firstOrNull { it.name == encoded }
                 }
                 ?: defaults.calorieEstimateBias,
+            savePhotosToGallery = values[Keys.SAVE_PHOTOS_TO_GALLERY] ?: defaults.savePhotosToGallery,
             aiRequestTimeoutDisabled = values[Keys.AI_REQUEST_TIMEOUT_DISABLED]
                 ?: defaults.aiRequestTimeoutDisabled,
             exaFullPageText = values[Keys.EXA_FULL_PAGE_TEXT] ?: defaults.exaFullPageText,
@@ -269,6 +275,7 @@ class DataStoreAppPreferencesStore(
 
     private object Keys {
         val THEME = stringPreferencesKey("appearance.theme")
+        val SAVE_PHOTOS_TO_GALLERY = booleanPreferencesKey("photos.save_to_gallery")
         val DYNAMIC_COLOR = booleanPreferencesKey("appearance.dynamic_color")
         val GERMAN_TRANSLATION_ENABLED = booleanPreferencesKey("language.german_translation_enabled")
         val LANGUAGE_TAG = stringPreferencesKey("language.app_language")
