@@ -254,7 +254,6 @@ internal class CaptureLoggingController(
 
         val request = beginRequest()
         val place = review.place.trim().takeIf(String::isNotBlank)
-        draft.plate = draft.plate?.copy(place = place)
         draft.lastLoggingText = description
         draft.mutableLoggingState.value = FoodLoggingUiState.Processing(
             AiProcessingStage.UNDERSTANDING_MEAL,

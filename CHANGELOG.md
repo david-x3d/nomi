@@ -1,3 +1,14 @@
+## 3.2.0
+
+- Vacation mode: plan a trip with a name, dates and country, and end it early if you like. Hold your weight or keep your normal target; your saved plan is never changed. Today, the widget, the watch and Wisp show the same target.
+- Days you don't log during a trip don't break your streak and aren't counted in it. Adaptive TDEE skips the trip and the five days after it. Food research, menu scans and caches use the country you're in.
+- Photograph your leftovers, right away or later, and Nomi subtracts them food by food. An amount you type in always wins.
+- Add a side photo for the height of the food, and save objects with their size in millimetres as a scale. A photo asks one question at most, only when the answer changes the meal by more than 80 kcal, and you can skip it.
+- Buffet mode turns several plates into one meal. Each plate can have its own leftover photo and be changed or deleted.
+- Meal photos stay on the phone without location data. Settings shows how much space they use and can delete them.
+- OpenAI + Exa works for every AI task, the smart fallback included, and can be set up during onboarding or with one tap in AI settings. Exa is only used when nutrition has to be researched. The model comparison includes OpenAI models, and Usage & cost uses current OpenAI prices.
+- The widget and watch now apply the walking-calorie adjustment like Today does.
+
 ## 3.1.0
 
 - Today shows remaining calories again after you back out of food entry. Unfinished text stays available to resume.

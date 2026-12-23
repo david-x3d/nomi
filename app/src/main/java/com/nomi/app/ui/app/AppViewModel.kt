@@ -1,5 +1,7 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.ui.photos.PhotoStorage
+import com.nomi.app.data.local.entity.MealPhotoEntity
 import com.nomi.app.ui.logging.groupedMealTitle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -937,6 +939,17 @@ class AppViewModel(
             ) { logs, photos, pending -> mapPlates(logs, photos, pending, container.mealPhotoStore::file) },
         )
     }.flowOn(Dispatchers.IO)
+
+    val photoStorage: Flow<PhotoStorage> = repository.mealPhotos.map { photos ->
+        PhotoStorage(photos.size, container.mealPhotoStore.sizeOf(photos.map(MealPhotoEntity::fileName)))
+    }.flowOn(Dispatchers.IO)
+
+    /** Deletes every meal photo and leaves the foods logged from them alone. */
+    fun deletePhotos() = changePlate {
+        val photos = repository.allMealPhotos()
+        repository.deleteMealPhotos(photos.map(MealPhotoEntity::id))
+        photos.map(MealPhotoEntity::fileName)
+    }
 
     val referenceObjects: StateFlow<List<ReferenceObjectEntity>> = repository.referenceObjects
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

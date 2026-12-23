@@ -1,5 +1,6 @@
 package com.nomi.app.ui.app
 
+import com.nomi.app.ui.photos.PhotoStorage
 import com.nomi.app.ui.photos.PlateActions
 import com.nomi.app.ui.photos.PhotoSettingsScreen
 import androidx.compose.runtime.LaunchedEffect
@@ -247,7 +248,7 @@ internal fun NavGraphBuilder.detailDestinations(
             .collectAsStateWithLifecycle(initialValue = emptyList())
         // Deleting the last plate deletes the meal, and with it this page.
         var wasShown by remember { mutableStateOf(false) }
-        LaunchedEffect(food) {
+        LaunchedEffect(food == null) {
             if (food != null) {
                 wasShown = true
             } else if (wasShown && navController.currentBackStackEntry?.id == entry.id) {
@@ -309,8 +310,11 @@ internal fun NavGraphBuilder.detailDestinations(
 
     composable(Routes.PHOTO_SETTINGS) {
         val objects by viewModel.referenceObjects.collectAsStateWithLifecycle()
+        val storage by viewModel.photoStorage.collectAsStateWithLifecycle(initialValue = PhotoStorage())
         PhotoSettingsScreen(
             objects = objects,
+            storage = storage,
+            onDeletePhotos = viewModel::deletePhotos,
             onBack = { navController.popBackStack() },
             onSave = viewModel::saveReferenceObject,
             onDelete = viewModel::deleteReferenceObject,

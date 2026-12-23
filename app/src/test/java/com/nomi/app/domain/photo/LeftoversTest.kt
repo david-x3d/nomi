@@ -102,7 +102,7 @@ class LeftoversTest {
 
     @Test
     fun `a queued plate survives storage and an unknown one is ignored`() {
-        val job = PhotoJob("a", listOf(PlatePhoto("x.jpg", MealPhotoRole.MEAL)), groupId = "g", place = "Bistro", described = true)
+        val job = PhotoJob("a", listOf(PlatePhoto("x.jpg", MealPhotoRole.MEAL)), groupId = "g", described = true)
         assertEquals(job, PhotoJob.decode(job.encoded()))
         assertNull(PhotoJob.decode("{}"))
         assertNull(PhotoJob.decode(null))

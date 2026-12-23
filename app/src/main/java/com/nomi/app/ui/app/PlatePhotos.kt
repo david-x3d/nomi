@@ -54,7 +54,6 @@ internal class PlatePhotos(
                         fileName = photo.fileName,
                         role = photo.role,
                         localDate = date.toString(),
-                        place = job.place?.trim()?.takeIf(String::isNotBlank),
                         createdAtEpochMillis = now,
                     )
                 },

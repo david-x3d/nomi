@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "b47ee6233821383f06c4b5658cbebaa7",
+    "identityHash": "aaeb56afe63dba697913a973e4cdb57b",
     "entities": [
       {
         "tableName": "user_profiles",
@@ -2104,7 +2104,7 @@
       },
       {
         "tableName": "meal_photos",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `plate_id` TEXT NOT NULL, `file_name` TEXT NOT NULL, `role` TEXT NOT NULL, `local_date` TEXT NOT NULL, `place` TEXT, `created_at_epoch_millis` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `plate_id` TEXT NOT NULL, `file_name` TEXT NOT NULL, `role` TEXT NOT NULL, `local_date` TEXT NOT NULL, `created_at_epoch_millis` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -2135,11 +2135,6 @@
             "columnName": "local_date",
             "affinity": "TEXT",
             "notNull": true
-          },
-          {
-            "fieldPath": "place",
-            "columnName": "place",
-            "affinity": "TEXT"
           },
           {
             "fieldPath": "createdAtEpochMillis",
@@ -2219,7 +2214,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b47ee6233821383f06c4b5658cbebaa7')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'aaeb56afe63dba697913a973e4cdb57b')"
     ]
   }
 }

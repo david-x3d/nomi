@@ -12,7 +12,6 @@ data class PhotoJob(
     /** The meal this plate joins; null when it starts one. */
     val groupId: String? = null,
     val mealCategory: String? = null,
-    val place: String? = null,
     /** True once the photo was read and the queued text describes it. */
     val described: Boolean = false,
     /** Opens the meal after saving, ready for the next plate. */

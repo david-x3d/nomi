@@ -167,7 +167,7 @@ fun SettingsScreen(
                 SettingsLink(
                     icon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null) },
                     title = nomiString("Meal photos"),
-                    supporting = nomiString("Reference objects for better portions"),
+                    supporting = nomiString("Reference objects and storage"),
                     onClick = onPhotos,
                     iconColor = MaterialTheme.colorScheme.primary,
                 )

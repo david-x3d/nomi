@@ -479,10 +479,6 @@ class NomiRepository(
         ids.chunked(500).forEach { photoDao.deletePhotos(it) }
     }
 
-    suspend fun setPlatePlace(plateId: String, place: String?) {
-        photoDao.setPlace(plateId, place?.trim()?.takeIf(String::isNotBlank))
-    }
-
     suspend fun saveReferenceObject(reference: ReferenceObjectEntity) {
         require(reference.isUsable()) { "A reference object needs a name and a size" }
         photoDao.upsertReferenceObjects(listOf(reference))

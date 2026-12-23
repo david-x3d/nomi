@@ -32,9 +32,6 @@ interface MealPhotoDao {
     @Query("UPDATE meal_photos SET plate_id = :target WHERE plate_id IN (:sources)")
     suspend fun movePhotos(sources: List<String>, target: String): Int
 
-    @Query("UPDATE meal_photos SET place = :place WHERE plate_id = :plateId")
-    suspend fun setPlace(plateId: String, place: String?): Int
-
     @Query("SELECT * FROM reference_objects ORDER BY name COLLATE NOCASE, id")
     fun observeReferenceObjects(): Flow<List<ReferenceObjectEntity>>
 

@@ -21,8 +21,6 @@ data class MealPhotoEntity(
     @ColumnInfo(name = "file_name") val fileName: String,
     val role: MealPhotoRole,
     @ColumnInfo(name = "local_date") val localDate: String,
-    /** Where it was eaten, only ever typed by hand. */
-    val place: String? = null,
     @ColumnInfo(name = "created_at_epoch_millis") val createdAtEpochMillis: Long,
 )
 

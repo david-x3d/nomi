@@ -261,7 +261,6 @@ abstract class NomiDatabase : RoomDatabase() {
                         `file_name` TEXT NOT NULL,
                         `role` TEXT NOT NULL,
                         `local_date` TEXT NOT NULL,
-                        `place` TEXT,
                         `created_at_epoch_millis` INTEGER NOT NULL
                     )
                     """.trimIndent(),

@@ -1,5 +1,10 @@
 package com.nomi.app.ui.photos
 
+import com.nomi.app.ui.settings.SettingsInfo
+import com.nomi.app.ui.components.NomiDialog
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.Storage
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,17 +54,23 @@ import com.nomi.app.ui.settings.SettingsLink
 import com.nomi.app.ui.settings.SettingsSubpageScaffold
 import com.nomi.app.ui.settings.settingsGroup
 
-/** Everything about meal photos that is not one meal: the objects Nomi measures against. */
+data class PhotoStorage(val count: Int = 0, val bytes: Long = 0)
+
+/** Everything about meal photos that is not one meal: their storage and what Nomi measures against. */
 @Composable
 internal fun PhotoSettingsScreen(
     objects: List<ReferenceObjectEntity>,
+    storage: PhotoStorage,
+    onDeletePhotos: () -> Unit,
     onBack: () -> Unit,
     onSave: (ReferenceObjectEntity) -> Unit,
     onDelete: (Long) -> Unit,
 ) {
     // Id 0 is an object that does not exist yet.
     var editedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val locale = nomiLocale()
+    val size = Formatter.formatShortFileSize(LocalContext.current, storage.bytes)
 
     SettingsSubpageScaffold(title = nomiString("Meal photos"), onBack = onBack) { innerPadding ->
         LazyColumn(
@@ -101,9 +112,50 @@ internal fun PhotoSettingsScreen(
                     ) { Text(nomiString("Add object")) }
                 }
             }
+            settingsGroup(
+                title = { nomiString("Storage") },
+                key = "storage",
+                rows = listOf {
+                    SettingsInfo(
+                        icon = { Icon(Icons.Default.Storage, contentDescription = null) },
+                        title = size,
+                        supporting = nomiFormat("Photos on this phone: {0}", storage.count),
+                        iconColor = MaterialTheme.colorScheme.primary,
+                    )
+                },
+            )
+            item(key = "delete") {
+                Column(
+                    Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        nomiString("Meal photos stay on this phone. Location data is removed, and backups don't include them."),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = { confirmDelete = true },
+                        enabled = storage.count > 0,
+                        shape = NomiShapes.Action,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) { Text(nomiString("Delete all photos")) }
+                }
+            }
         }
     }
 
+    if (confirmDelete) {
+        NomiDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = nomiString("Delete all meal photos?"),
+            confirmLabel = nomiString("Delete"),
+            onConfirm = { confirmDelete = false; onDeletePhotos() },
+            dismissLabel = nomiString("Cancel"),
+            destructive = true,
+        ) { Text(nomiString("Your food log stays. Deleted photos can't be brought back.")) }
+    }
     editedId?.let { id ->
         ReferenceObjectSheet(
             reference = objects.firstOrNull { it.id == id },
